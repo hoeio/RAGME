@@ -1,0 +1,10 @@
+sku,item,list_price_usd,unit,valid_from,valid_to
+NR-200,Nuri-200 AMR (200 kg payload),28000,each,2025-01-01,2025-12-31
+NR-350,Nuri-350 AMR (350 kg payload),39500,each,2025-01-01,2025-12-31
+CD-10,Charging Dock CD-10,3000,each,2025-01-01,2025-12-31
+BP-4860,Battery Pack 48V 60Ah,4600,each,2025-01-01,2025-12-31
+BP-4840,Battery Pack 48V 40Ah,3250,each,2025-01-01,2025-12-31
+LM-2,Lidar Module LM-2,1090,each,2025-01-01,2025-12-31
+FLEET-STD,NaraeFleet Standard site license (up to 30 robots),2500,per month,2025-01-01,2025-12-31
+FLEET-PLUS,NaraeFleet Plus site license (31 to 100 robots),3900,per month,2025-01-01,2025-12-31
+TRN-DAY,On-site operator training,1600,per day,2025-01-01,2025-12-31

@@ -1,0 +1,10 @@
+; Kernel-enforced: this process and every child (including the AI engines) cannot reach any network.
+; Unix sockets are limited to our own run dir, so even DNS (mDNSResponder socket) is unreachable.
+(version 1)
+(allow default)
+(deny network*)
+(allow network* (local unix-socket (subpath (param "RUN"))))
+(allow network* (remote unix-socket (subpath (param "RUN"))))
+(allow network-bind network-inbound (local ip "localhost:*"))
+; textutil passes files to an unsandboxed system helper that downloads URLs found inside them.
+(deny process-exec (literal "/usr/bin/textutil"))

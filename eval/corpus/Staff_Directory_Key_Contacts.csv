@@ -1,0 +1,25 @@
+name,title,team,division,location,email,extension
+Seo Jian,Chief Executive Officer,Executive Office,Executive,Seongnam HQ,jian.seo@narae.example.com,7001
+Moon Taekyung,Chief Financial Officer,Finance Division,Finance,Seongnam HQ,taekyung.moon@narae.example.com,7002
+Bae Junho,Chief Technology Officer,R&D Division,R&D,Seongnam HQ,junho.bae@narae.example.com,7003
+Pyo Gaeun,Executive Assistant,Executive Office,Executive,Seongnam HQ,gaeun.pyo@narae.example.com,7005
+Han Soyun,Head of HR,HR Team,Finance,Seongnam HQ,soyun.han@narae.example.com,7010
+Jeon Mirae,Recruiting Manager,HR Team,Finance,Seongnam HQ,mirae.jeon@narae.example.com,7012
+Lim Dohyun,"Director, Overseas Sales",Overseas Sales Division,Overseas Sales,Seongnam HQ,dohyun.lim@narae.example.com,7020
+Baek Sunho,"Director, Domestic Sales",Domestic Sales Division,Domestic Sales,Seongnam HQ,sunho.baek@narae.example.com,7030
+Ryu Harin,Project Manager,Project Management Office,Overseas Sales,Seongnam HQ,harin.ryu@narae.example.com,7045
+Namgung Seok,Hardware Team Lead,Hardware Team,R&D,Seongnam HQ,seok.namgung@narae.example.com,7051
+Tak Yerin,Product Manager,Product Team,R&D,Seongnam HQ,yerin.tak@narae.example.com,7060
+Chae Seowoo,Cloud Infrastructure Team Lead,Cloud Infrastructure Team,R&D,Seongnam HQ,seowoo.chae@narae.example.com,7070
+Oh Seungmin,Information Security Team Lead,Information Security Team,R&D,Seongnam HQ,seungmin.oh@narae.example.com,7080
+Cheon Yujin,Accountant (accounts receivable),Finance and Accounting Team,Finance,Seongnam HQ,yujin.cheon@narae.example.com,7091
+Seong Minjae,Finance Systems Manager,Finance and Accounting Team,Finance,Seongnam HQ,minjae.seong@narae.example.com,7093
+Shin Arin,Customer Support Team Lead,Customer Support Team,R&D,Seongnam HQ,arin.shin@narae.example.com,7100
+Noh Hyunwoo,General Affairs Team Lead,General Affairs Team,Finance,Seongnam HQ,hyunwoo.noh@narae.example.com,7110
+Yoon Kangmin,Head of Production,Production Division,Production,Hwaseong plant,kangmin.yoon@narae.example.com,8001
+Ji Eunchae,Quality Assurance Team Lead (acting),Quality Assurance Team,Production,Hwaseong plant,eunchae.ji@narae.example.com,8020
+Kwon Naeun,Purchasing Team Lead,Purchasing Team,Production,Hwaseong plant,naeun.kwon@narae.example.com,8030
+IT Helpdesk,Shared mailbox,Cloud Infrastructure Team,R&D,Seongnam HQ,helpdesk@narae.example.com,7200
+Security hotline,Shared mailbox,Information Security Team,R&D,Seongnam HQ,security@narae.example.com,7119
+Accounts receivable,Shared mailbox,Finance and Accounting Team,Finance,Seongnam HQ,ar@narae.example.com,7090
+HR Team,Shared mailbox,HR Team,Finance,Seongnam HQ,hr@narae.example.com,7015

@@ -1,0 +1,29 @@
+NOTICE TO ALL STAFF: YEAR-END SHUTDOWN 2026
+
+Notice No.: HR-2026-031
+Date: 20 November 2026
+From: Han Soyun, Head of HR
+To: All employees of Narae Robotics
+
+1. Shutdown period
+The headquarters in Seongnam and the Hwaseong plant will be closed from Monday 28 December 2026 to Friday 1 January 2027. Normal work resumes on Monday 4 January 2027.
+
+2. How the days are treated
+- Monday 28 and Tuesday 29 December: special paid leave granted by the company. These two days are not deducted from your annual leave.
+- Wednesday 30 and Thursday 31 December: collective leave under Section 8 of the Leave Policy. These 2 days are deducted from your annual leave balance.
+- Friday 1 January 2027: public holiday.
+Employees who have fewer than 2 days of annual leave left will have the missing days advanced from their 2027 entitlement. Nobody needs to enter a leave request in the HR portal; the HR Team will record the days.
+
+3. Payroll
+Because 25 December is a public holiday, December salaries will be paid on Thursday 24 December.
+
+4. Customer support
+The customer support hotline stays open 24 hours a day for Severity 1 incidents throughout the shutdown. Each day two support engineers and one cloud engineer are on call. On-call staff receive an allowance of KRW 80,000 per on-call day, and one substitute day of leave for each day on which they are actually called out. Substitute days must be used by 28 February 2027. The on-call roster is published by Shin Arin, Customer Support Team Lead.
+
+5. Hwaseong plant
+Production stops at 17:00 on Thursday 24 December and restarts at 08:30 on Monday 4 January. The shipping dock accepts its last outbound collection at 15:00 on 24 December. A maintenance crew of four will carry out the annual line maintenance on 28 and 29 December; crew members receive two substitute days of leave instead of the special leave.
+
+6. Building access
+During the shutdown, access cards for the headquarters work only for staff registered with General Affairs by 18 December. Heating and ventilation will run at a reduced level. Please take laptops home or lock them away, and empty the refrigerators.
+
+Questions: HR Team, hr@narae.example.com, or Noh Hyunwoo, General Affairs Team Lead.

@@ -1,0 +1,9 @@
+.venv/
+models/
+__pycache__/
+eval/results/
+graft/
+vendor/
+.claude/
+.playwright-mcp/
+.DS_Store

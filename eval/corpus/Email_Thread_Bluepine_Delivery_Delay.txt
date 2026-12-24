@@ -1,0 +1,69 @@
+Subject: Project Haetae – revised delivery date for Reno
+
+----------------------------------------
+From: Ryu Harin <harin.ryu@narae.example.com>
+To: Marcus Ellery <marcus.ellery@bluepine.example.com>; Priya Nandakumar <priya.nandakumar@bluepine.example.com>
+Cc: Lim Dohyun <dohyun.lim@narae.example.com>
+Date: 18 November 2026 17:12 KST
+
+Dear Marcus, dear Priya,
+
+I want to give you early notice of a schedule issue before Friday's factory test. The test lab has told us that the UL 2271 report for the Nuri-350 battery pack will not be issued until around 1 December. As the SOW requires certification before shipment, we will miss the vessel we had booked. The next available sailing would put delivery in Reno on 29 January 2027 rather than 15 January.
+
+We believe we can absorb most of this in the installation phase and still hold the 15 March go-live. I will bring a full recovery plan to the steering committee next week.
+
+Best regards,
+Harin
+
+----------------------------------------
+From: Marcus Ellery <marcus.ellery@bluepine.example.com>
+To: Ryu Harin; Lim Dohyun
+Cc: Priya Nandakumar
+Date: 19 November 2026 08:40 CST
+
+Harin, Dohyun,
+
+Thanks for flagging this early, but I won't pretend we are happy. Reno is central to our spring peak planning. Under Section 5 of the master agreement, two full weeks of delay means liquidated damages of 1% of the price of the 40 robots, which by our calculation is USD 15,416. Before the steering meeting I would like to see what Narae proposes.
+
+Marcus
+
+----------------------------------------
+From: Lim Dohyun <dohyun.lim@narae.example.com>
+To: Marcus Ellery
+Cc: Priya Nandakumar; Ryu Harin
+Date: 25 November 2026 10:05 KST
+
+Dear Marcus,
+
+Following yesterday's steering committee, here is our proposal. In place of the liquidated damages, Narae will extend the hardware warranty on all 40 Reno units by three months, from 24 to 27 months, at no cost, and will add one extra day of on-site operator training. The go-live date remains 15 March 2027.
+
+We hope this shows how seriously we take the relationship.
+
+Kind regards,
+Lim Dohyun
+
+----------------------------------------
+From: Priya Nandakumar <priya.nandakumar@bluepine.example.com>
+To: Lim Dohyun
+Cc: Marcus Ellery; Ryu Harin
+Date: 27 November 2026 14:22 CST
+
+Dear Dohyun,
+
+Marcus has asked me to confirm that we accept the proposal on two conditions. First, CR-07 must be signed by both project managers no later than 5 December 2026. Second, the waiver covers this two-week delay only: if delivery slips beyond 29 January 2027 for any reason within Narae's control, liquidated damages will be calculated from the original date of 15 January.
+
+Regards,
+Priya
+
+----------------------------------------
+From: Ryu Harin <harin.ryu@narae.example.com>
+To: Priya Nandakumar; Marcus Ellery
+Cc: Lim Dohyun
+Date: 3 December 2026 11:30 KST
+
+Dear Priya, dear Marcus,
+
+Please find attached CR-07, countersigned today. I can also confirm that the UL 2271 certificate was issued on 1 December. We will send the new vessel details in this Friday's status report.
+
+Best regards,
+Harin

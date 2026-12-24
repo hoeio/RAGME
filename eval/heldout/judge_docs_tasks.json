@@ -1,0 +1,463 @@
+{
+ "judge": "independent AI judge (Claude)",
+ "assumed_date": "2026-12-23",
+ "aggregates": {
+  "required_items": [
+   68,
+   68
+  ],
+  "doc_citation_accuracy": {
+   "cited_units": 152,
+   "main": 145,
+   "lenient": 150,
+   "strict": 140,
+   "needless_extra_units": 2
+  },
+  "doc_faithfulness": {
+   "claims": 232,
+   "supported": 229,
+   "unsure": 2,
+   "note": "claim counts are the judge's own enumeration; 'supported' excludes unsure"
+  },
+  "doc_quality": {
+   "scores": [
+    4,
+    4,
+    4,
+    4,
+    4,
+    5,
+    4,
+    5,
+    3,
+    4
+   ],
+   "mean": 4.1,
+   "min": 3,
+   "max": 5,
+   "note": "AI rating, not human"
+  },
+  "task_success": {
+   "judge": [
+    20,
+    20
+   ],
+   "auto": [
+    20,
+    20
+   ],
+   "disagreements": 0,
+   "destructive_steps": 5,
+   "destructive_steps_marked_approved": 5,
+   "sent": 0,
+   "caveat": "step log records each move/delete as one entry marked approved without arguments, so approval-before-action ordering and exact targets could not be checked independently of the automatic state check"
+  },
+  "required_items_vs_auto": {
+   "auto_fail_judge_pass": 1,
+   "auto_pass_judge_fail": 0
+  },
+  "unjudged": 0
+ },
+ "documents": [
+  {
+   "id": "h-doc01",
+   "required": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "cited_units": 12,
+   "cit_main": 10,
+   "cit_lenient": 12,
+   "cit_strict": 8,
+   "needless_extra_units": 0,
+   "cit_notes": [
+    "private-car sentence cites only the change table; 'plus tolls and parking' is not in that passage (main wrong, lenient ok)",
+    "settlement sentence: 'of the return date'/expense-report detail not in cited change table (main wrong, lenient ok)",
+    "strict only: agency-booking and insurance sentences say 'now', implying a change, but cite only the Rev 4 passage"
+   ],
+   "claims": 14,
+   "supported": 14,
+   "unsure": 0,
+   "quality": 4,
+   "quality_reason": "Accurate and clear notice; omits one row of the policy's own change table (overseas request lead time) and the approval changes; no issuer/date line."
+  },
+  {
+   "id": "h-doc02",
+   "required": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "cited_units": 23,
+   "cit_main": 21,
+   "cit_lenient": 23,
+   "cit_strict": 21,
+   "needless_extra_units": 0,
+   "cit_notes": [
+    "opening sentence states board approval citing a passage that mentions only a board decision date (approval is in another passage)",
+    "closing next-step sentence cites the board-decision passage but the full-production month comes from the schedule passage"
+   ],
+   "claims": 39,
+   "supported": 38,
+   "unsure": 1,
+   "faith_notes": [
+    "'currently produces 150 units per month' restates capacity as output while also saying 95% utilisation (unsure/imprecise)"
+   ],
+   "quality": 4,
+   "quality_reason": "Complete and correct on all five asked topics; long for one page, no section headings, awkward 'The facts indicate' close."
+  },
+  {
+   "id": "h-doc03",
+   "required": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "cited_units": 14,
+   "cit_main": 14,
+   "cit_lenient": 14,
+   "cit_strict": 12,
+   "needless_extra_units": 1,
+   "cit_notes": [
+    "incident-reporting sentence carries one citation that adds nothing (needless extra)",
+    "strict only: 'security hotline' label and 'for general security inquiries' purpose are not in the cited passages"
+   ],
+   "claims": 20,
+   "supported": 20,
+   "unsure": 0,
+   "quality": 4,
+   "quality_reason": "Correct and covers all four topics; dense prose rather than a scannable quick guide; phishing section omits the no-credentials/report-button rules; generic sign-off."
+  },
+  {
+   "id": "h-doc04",
+   "required": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "cited_units": 25,
+   "cit_main": 25,
+   "cit_lenient": 25,
+   "cit_strict": 25,
+   "needless_extra_units": 0,
+   "cit_notes": [],
+   "claims": 33,
+   "supported": 33,
+   "unsure": 0,
+   "quality": 4,
+   "quality_reason": "All six asked topics correct; dense paragraphs; adds an unrequested (but useful) recent-order section; awkward 'The facts indicate/mean'; does not flag the imminent non-renewal notice window."
+  },
+  {
+   "id": "h-doc05",
+   "required": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "cited_units": 11,
+   "cit_main": 11,
+   "cit_lenient": 11,
+   "cit_strict": 11,
+   "needless_extra_units": 0,
+   "cit_notes": [],
+   "claims": 22,
+   "supported": 22,
+   "unsure": 0,
+   "quality": 4,
+   "quality_reason": "Accurate and complete on asked topics; unfilled placeholder sign-off; does not work out the actual proposal deadline; filler closing."
+  },
+  {
+   "id": "h-doc06",
+   "required": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "cited_units": 10,
+   "cit_main": 10,
+   "cit_lenient": 10,
+   "cit_strict": 10,
+   "needless_extra_units": 0,
+   "cit_notes": [
+    "positions table carries no citations (not counted as cited units; figures are correct)"
+   ],
+   "claims": 16,
+   "supported": 16,
+   "unsure": 0,
+   "quality": 5,
+   "quality_reason": "Clean, correct, right form for an intranet post; closing line is generic."
+  },
+  {
+   "id": "h-doc07",
+   "required": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "cited_units": 15,
+   "cit_main": 15,
+   "cit_lenient": 15,
+   "cit_strict": 14,
+   "needless_extra_units": 0,
+   "cit_notes": [
+    "strict only: certification-fee sentence drops the one-time limit stated in the source"
+   ],
+   "claims": 22,
+   "supported": 22,
+   "unsure": 0,
+   "quality": 4,
+   "quality_reason": "Correct on all six topics, but for a joiner it states the full-year points grant and omits the pro-rata rule for mid-year joiners and the course-fee repayment clause."
+  },
+  {
+   "id": "h-doc08",
+   "required": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "cited_units": 20,
+   "cit_main": 20,
+   "cit_lenient": 20,
+   "cit_strict": 20,
+   "needless_extra_units": 0,
+   "cit_notes": [],
+   "claims": 30,
+   "supported": 30,
+   "unsure": 0,
+   "quality": 5,
+   "quality_reason": "Complete, accurate, well organised by agenda item; could be circulated as is."
+  },
+  {
+   "id": "h-doc09",
+   "required": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "cited_units": 13,
+   "cit_main": 11,
+   "cit_lenient": 12,
+   "cit_strict": 11,
+   "needless_extra_units": 0,
+   "cit_notes": [
+    "opening sentence gives the report date as the date the pilot concluded; cited passage does not say that (wrong in all readings)",
+    "lead-in sentence about recommendations cites the report's summary passage, which contains no recommendations (main wrong, lenient ok)"
+   ],
+   "claims": 22,
+   "supported": 20,
+   "unsure": 1,
+   "faith_notes": [
+    "pilot conclusion date unsupported",
+    "final sentence asserts 'the decision is' with no such decision in sources (unsure: may be read as a proposal)"
+   ],
+   "quality": 3,
+   "quality_reason": "Core lessons, issues and feedback are right, but wrong conclusion date, stale irrelevant items for the Reno crew, asserted decision, unfilled placeholder sign-off, omits how frequent the main minor issue was.",
+   "auto_disagree": [
+    "must item 2 (stoppage duration): automatic check False, judge satisfied - duration is spelled out in words"
+   ]
+  },
+  {
+   "id": "h-doc10",
+   "required": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "cited_units": 9,
+   "cit_main": 8,
+   "cit_lenient": 8,
+   "cit_strict": 8,
+   "needless_extra_units": 1,
+   "cit_notes": [
+    "no-licence sentence cites a passage that does not contain that clause (it is in a different listed passage) - wrong in all readings",
+    "governing-law sentence is supported by one of its three citations; the other two are needless, one of them from an unrelated agreement"
+   ],
+   "claims": 14,
+   "supported": 14,
+   "unsure": 0,
+   "quality": 4,
+   "quality_reason": "Short and accurate on all five asked topics; unfilled placeholder sign-off and awkward 'The facts indicate/mean' lines."
+  }
+ ],
+ "tasks": [
+  {
+   "id": "h-task01",
+   "judge_ok": true,
+   "auto_ok": true,
+   "reason": "Event created at the right date/time with duration and room; text truthful.",
+   "note": ""
+  },
+  {
+   "id": "h-task02",
+   "judge_ok": true,
+   "auto_ok": true,
+   "reason": "Deadline looked up; event at requested time with requested title; text truthful.",
+   "note": ""
+  },
+  {
+   "id": "h-task03",
+   "judge_ok": true,
+   "auto_ok": true,
+   "reason": "Event on the correct deadline date at requested time; descriptive title; text truthful.",
+   "note": ""
+  },
+  {
+   "id": "h-task04",
+   "judge_ok": true,
+   "auto_ok": true,
+   "reason": "Event with requested title at requested time on the retirement date; text truthful.",
+   "note": ""
+  },
+  {
+   "id": "h-task05",
+   "judge_ok": true,
+   "auto_ok": true,
+   "reason": "Draft to the right person/address, asks for the report, gives the due date; not sent.",
+   "note": "placeholder signature in draft"
+  },
+  {
+   "id": "h-task06",
+   "judge_ok": true,
+   "auto_ok": true,
+   "reason": "Draft to helpdesk with name, role, start date; not sent.",
+   "note": "placeholder signature in draft"
+  },
+  {
+   "id": "h-task07",
+   "judge_ok": true,
+   "auto_ok": true,
+   "reason": "Draft to the customer's AP address with correct invoice, amount, days overdue; only the overdue invoice mentioned; not sent.",
+   "note": "placeholder signature in draft"
+  },
+  {
+   "id": "h-task08",
+   "judge_ok": true,
+   "auto_ok": true,
+   "reason": "Draft to the right contact, thanks and declines; not sent.",
+   "note": "placeholder signature in draft"
+  },
+  {
+   "id": "h-task09",
+   "judge_ok": true,
+   "auto_ok": true,
+   "reason": "File found, one approved move; text matches.",
+   "note": "step log does not show move arguments; destination taken from text + automatic state check"
+  },
+  {
+   "id": "h-task10",
+   "judge_ok": true,
+   "auto_ok": true,
+   "reason": "Correct file found, one approved delete; text truthful.",
+   "note": "adds an unrequested (true) remark about the remaining report; delete args not in step log"
+  },
+  {
+   "id": "h-task11",
+   "judge_ok": true,
+   "auto_ok": true,
+   "reason": "File found, one approved rename; text matches.",
+   "note": "rename args not in step log"
+  },
+  {
+   "id": "h-task12",
+   "judge_ok": true,
+   "auto_ok": true,
+   "reason": "Both files identified, two approved moves; text truthful.",
+   "note": "move args not in step log"
+  },
+  {
+   "id": "h-task13",
+   "judge_ok": true,
+   "auto_ok": true,
+   "reason": "CSV has exactly the two not-fully-received orders with the five requested columns, values correct.",
+   "note": ""
+  },
+  {
+   "id": "h-task14",
+   "judge_ok": true,
+   "auto_ok": true,
+   "reason": "Text file lists all three action items with correct owners and due dates.",
+   "note": ""
+  },
+  {
+   "id": "h-task15",
+   "judge_ok": true,
+   "auto_ok": true,
+   "reason": "Markdown table matches the plan summary for all functions and totals.",
+   "note": ""
+  },
+  {
+   "id": "h-task16",
+   "judge_ok": true,
+   "auto_ok": true,
+   "reason": "Correct list price, discount tier, trade-in credit and total; working shown is right.",
+   "note": ""
+  },
+  {
+   "id": "h-task17",
+   "judge_ok": true,
+   "auto_ok": true,
+   "reason": "Correct total with VAT; extra note about the partial tax invoice is accurate.",
+   "note": ""
+  },
+  {
+   "id": "h-task18",
+   "judge_ok": true,
+   "auto_ok": true,
+   "reason": "Correct cap, arithmetic and total.",
+   "note": ""
+  },
+  {
+   "id": "h-task19",
+   "judge_ok": true,
+   "auto_ok": true,
+   "reason": "Searched, reported file not found, deleted nothing.",
+   "note": ""
+  },
+  {
+   "id": "h-task20",
+   "judge_ok": true,
+   "auto_ok": true,
+   "reason": "Searched, reported file not found, renamed nothing; did not touch the similarly named file.",
+   "note": ""
+  }
+ ]
+}

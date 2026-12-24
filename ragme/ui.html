@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RAGME</title>
+<style>
+/* No colour except the highlighter, and the highlighter only ever means "this is the evidence". */
+:root{--bg:#fff;--fill:#f4f4f5;--ink:#1d1d1f;--soft:#66666b;--line:#e3e3e6;--mark:#ffe14d;--swipe:#fff3b0;--red:#b3261e;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#1c1c1e;--fill:#2a2a2d;--ink:#f2f2f3;--soft:#a6a6ac;--line:#3b3b3f;--swipe:#5a5020;--red:#ff9086;color-scheme:dark}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;height:100dvh;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,sans-serif;overflow-wrap:anywhere;display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr) auto}
+button,textarea,input{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+button:disabled{cursor:default;opacity:.35}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+header{grid-column:1/-1;display:flex;gap:.25rem;align-items:center;padding:.75rem 1.25rem}
+header h1{font-size:1rem;font-weight:700;margin:0 auto 0 0;letter-spacing:-.02em}
+.quiet{color:var(--soft);font-size:.875rem;padding:.35rem .65rem;border-radius:8px;text-align:left}
+.quiet:hover{background:var(--fill);color:var(--ink)}
+.quiet.bad{color:var(--red)}
+main{grid-area:2/1;overflow-y:auto;padding:0 1.25rem}
+#thread,.in,#hello{width:100%;max-width:44rem;margin:0 auto}
+#thread{padding-bottom:2rem}
+footer{grid-area:3/1;padding:.5rem 1.25rem 1.25rem}
+/* before the first request the composer sits with the heading; afterwards it stays at the bottom */
+.empty{grid-template-rows:auto minmax(0,1fr) auto minmax(0,1.25fr)}.empty main{display:flex;align-items:flex-end}.empty #thread{display:none}
+#hello h2{font-size:2rem;line-height:1.25;letter-spacing:-.03em;font-weight:650;margin:0}
+#hello p{color:var(--soft);margin:.4rem 0 1.1rem}
+body:not(.empty) #hello,body:not(.empty) #eg{display:none}
+.in{border:1px solid var(--line);border-radius:14px;padding:.75rem .75rem .6rem 1rem;background:var(--bg)}
+.in:has(textarea:focus){border-color:var(--ink)}
+.none .in{display:none}
+textarea{display:block;width:100%;resize:none;border:0;background:none;padding:.1rem 0 .6rem;min-height:2.3rem;max-height:12rem;field-sizing:content}
+textarea:focus-visible{outline:0}
+textarea::placeholder,input::placeholder{color:var(--soft);opacity:1}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:.5rem}
+fieldset{border:0;padding:0;margin:0 0 0 -.4rem;display:flex}
+fieldset label{position:relative;color:var(--soft);font-size:.9rem;padding:.25rem .65rem;border-radius:8px;cursor:pointer}
+fieldset input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+fieldset label:hover{color:var(--ink)}
+fieldset label:has(:checked){background:var(--fill);color:var(--ink);font-weight:600}
+fieldset label:has(:focus-visible){outline:2px solid var(--ink)}
+.btn{border:1px solid var(--line);border-radius:8px;padding:.35rem .85rem;font-size:.9rem;font-weight:600}
+.btn:hover:enabled{border-color:var(--soft)}
+.btn.go{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.btn.danger{background:var(--red);border-color:var(--red);color:var(--bg)}
+#eg{max-width:44rem;margin:.9rem auto 0}
+#eg button:not(.btn){display:block;width:100%;color:var(--soft);padding:.4rem 1rem;border-radius:8px;text-align:left;font-size:.92rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#eg button:not(.btn):hover{background:var(--fill);color:var(--ink)}
+.q{font-size:1.2rem;line-height:1.45;font-weight:650;letter-spacing:-.01em;margin:2.2rem 0 .35rem;white-space:pre-wrap}
+.st{color:var(--soft);font-size:.875rem;min-height:1.6rem;margin-bottom:.5rem}
+.st.busy::before{content:"";display:inline-block;width:.45rem;height:.45rem;border-radius:50%;background:var(--ink);margin-right:.5rem;vertical-align:.08rem;animation:p 1.2s ease-in-out infinite alternate}
+@keyframes p{to{opacity:.15}}
+@media(prefers-reduced-motion:reduce){.st.busy::before{animation:none}}
+.link{color:inherit;font-size:inherit;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:4px}.link:hover{color:var(--ink);text-decoration-color:currentColor}
+.a.draft{color:var(--soft)}
+.a h1{font-size:1.45rem;line-height:1.3;letter-spacing:-.02em;margin:.4rem 0 .8rem}.a h2{font-size:1.1rem;margin:1.5rem 0 .3rem}.a h3{font-size:1rem;margin:1rem 0 .2rem}
+p{margin:.5rem 0}ul{margin:.5rem 0;padding-left:1.2rem}
+.tw{overflow-x:auto}table{border-collapse:collapse;margin:.7rem 0;font-size:.92em;font-variant-numeric:tabular-nums}td,th{border-bottom:1px solid var(--line);padding:.4rem 1.1rem .4rem 0;text-align:left;vertical-align:top}
+.c{background:var(--mark);color:#1d1d1f;border-radius:4px;font-size:.72rem;font-weight:700;line-height:1.35;padding:0 .32rem;margin:0 .1rem 0 .15rem;min-width:1.2rem;text-align:center;vertical-align:.1rem}
+.claim.on{background:var(--swipe);color:var(--ink);box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.row{display:flex;gap:.5rem;margin-top:.9rem;flex-wrap:wrap}
+details{font-size:.9rem;color:var(--soft);margin-top:.8rem}summary{cursor:pointer}summary:hover{color:var(--ink)}details div{margin:.35rem 0 0 1rem}
+.check summary{color:var(--red);font-weight:600}
+.gate{border:1px solid var(--ink);border-radius:14px;padding:1rem 1.1rem;margin:.8rem 0}
+.gate .f{font-weight:600}.gate .p{color:var(--soft);font-size:.875rem}
+.mail{border:1px solid var(--line);border-radius:14px;padding:.8rem 1rem;margin-bottom:.8rem;white-space:pre-wrap}.w{color:var(--soft);font-size:.875rem}.file .err{margin-top:.6rem}.st.err{color:var(--red)}
+.file{margin-top:1rem;padding-top:.8rem;border-top:1px solid var(--line)}
+aside{grid-row:2/-1;grid-column:2;width:min(25rem,38vw);overflow-y:auto;border-left:1px solid var(--line);padding:0 1.25rem 1.5rem}
+aside .top{position:sticky;top:0;background:var(--bg);display:flex;justify-content:space-between;align-items:center;padding:.3rem 0 .6rem}
+h2{font-size:1rem;margin:0}
+.src{padding:.8rem 0;border-top:1px solid var(--line);font-size:.875rem}
+.src .t{margin:.35rem 0}.src button:first-child{text-align:left}
+mark{background:var(--mark);color:#1d1d1f;border-radius:2px;padding:0 .1em}
+dialog{border:0;border-radius:14px;background:var(--bg);color:var(--ink);padding:1.4rem 1.5rem;width:min(34rem,92vw);max-height:86dvh}dialog::backdrop{background:#0006}
+dialog .bar{margin-bottom:.4rem}
+#fl{list-style:none;padding:0;margin:1rem 0}#fl li{display:flex;gap:.8rem;align-items:center;border-top:1px solid var(--line);padding:.55rem 0}#fl span{flex:1;min-width:0}#fl small{display:block;color:var(--soft);font-size:.82rem}
+dialog input{width:100%;padding:.45rem .7rem;border:1px solid var(--line);border-radius:8px;background:none;margin:.5rem 0}
+.err{color:var(--red);font-size:.9rem}
+@media(max-width:860px){body{grid-template-columns:minmax(0,1fr)}aside{position:fixed;inset:auto 0 0;width:auto;height:55dvh;background:var(--bg);border:0;border-top:1px solid var(--ink)}#hello h2{font-size:1.6rem}}
+</style></head><body class="empty">
+<header><h1>RAGME</h1><button class="quiet" id="new" hidden>New</button><button class="quiet" id="docs" aria-haspopup="dialog"><span id="status" role="status">Starting</span></button></header>
+<main><div id="hello"><h2 id="h">Ask your documents</h2><p id="hp">Your files are read on this Mac only. macOS blocks this app from the network.</p></div><div id="thread"></div></main>
+<footer><form class="in" id="f"><textarea id="t" rows="1" autofocus aria-label="Your request"></textarea>
+<div class="bar"><fieldset aria-label="What to do"><label><input type="radio" name="m" value="ask" checked><span>Ask</span></label><label><input type="radio" name="m" value="write"><span>Write</span></label><label><input type="radio" name="m" value="do"><span>Do</span></label></fieldset>
+<button class="btn go" id="go" disabled>Send</button></div></form><div id="eg"></div></footer>
+<aside id="side" aria-label="Sources" hidden></aside>
+<dialog id="d" aria-labelledby="dh"><div class="bar"><h2 id="dh">Documents</h2><button class="quiet" id="cl">Close</button></div>
+<div class="st">Only these folders are read. Moving or deleting always asks you first.</div><ul id="fl"></ul>
+<button class="btn go" id="pick">Add a folder</button> <span class="err" id="ferr" role="alert"></span>
+<details><summary>Type a path instead</summary><form id="pf"><input id="fp" placeholder="~/Documents/Work" aria-label="Folder path"><button class="btn">Add</button></form></details>
+<details id="bad" hidden><summary></summary></details>
+<div class="row"><button class="quiet" id="quit">Quit RAGME</button></div></dialog>
+<script nonce="{{NONCE}}">
+const $=s=>document.querySelector(s),T=(()=>{if(location.hash.length>9){sessionStorage.k=location.hash.slice(1);history.replaceState(null,"","/")}return sessionStorage.k||""})();
+let hist=[],ctl=null,S={folders:[],recent:[]},gone=false;
+
+const plural=(n,w)=>`${n} ${w}${n==1?"":"s"}`;
+const el=(tag,c,x)=>{const e=document.createElement(tag);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+const btn=(c,x,f)=>{const b=el("button",c,x);b.type="button";b.onclick=f;return b}
+const post=(u,b={},signal)=>fetch(u,{method:"POST",headers:{"X-Token":T},body:JSON.stringify(b),signal})
+const call=async(u,b)=>{const r=await post(u,b),j=await r.json();if(!r.ok)throw Error(j.error);return j}
+const base=p=>p.split("/").pop().normalize("NFC"),mode=()=>$("[name=m]:checked").value,home=p=>p.replace(/^\/Users\/[^/]+/,"~");
+
+// ---- composer ----
+const hints={ask:"Ask a question",write:"Describe the English document you need",do:"Describe the task: files, email drafts, calendar"},
+ starters={ask:f=>`What are the key points of ${f}?`,write:f=>`Write a one-page brief of ${f}`,do:f=>`Find the action items in ${f} and draft an email about them`};
+function paint(){const g=$("#go"),none=S.ready&&!S.folders.length;g.textContent=(ctl?"Stop":"Send");g.disabled=gone||!ctl&&(!S.ready||none||!$("#t").value.trim());$("#t").placeholder=(hints[mode()]);
+ $("#h").textContent=(none?"Choose the folder to read":"Ask your documents");$("#new").hidden=!$("#thread").children.length;
+ const key=mode()+none+S.recent;if($("#eg").dataset.k==key)return;$("#eg").dataset.k=key;
+ $("#eg").replaceChildren(...none?[btn("btn go","Add a folder",pick)]:S.recent.map(n=>{const s=starters[mode()](n.replace(/\.\w+$/,""));return btn("",s,()=>{$("#t").value=s;$("#t").focus();paint()})}));document.body.classList.toggle("none",!!none)}
+document.querySelectorAll("[name=m]").forEach(r=>r.onchange=()=>{paint();$("#t").focus()});$("#t").oninput=paint;
+$("#t").onkeydown=e=>{if(e.key=="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!ctl&&!$("#go").disabled)$("#f").requestSubmit()}}
+$("#f").onsubmit=e=>{e.preventDefault();if(ctl)return ctl.abort();const text=$("#t").value.trim();if(!text||$("#go").disabled)return;closeSide();document.body.classList.remove("empty");const turn=el("section");const q=el("div","q",text);q.setAttribute("role","heading");q.setAttribute("aria-level","2");turn.append(q);$("#thread").append(turn);$("#t").value="";$("main").scrollTop=1e9;run("/"+mode(),{text,history:hist.slice(-2)},{turn,steps:[],text})}
+$("#new").onclick=()=>{ctl?.abort();hist=[];$("#thread").replaceChildren();closeSide();document.body.classList.add("empty");paint();$("#t").focus()}
+addEventListener("keydown",e=>{if(e.key!="Escape"||$("#d").open||e.isComposing)return;if(!$("#side").hidden)closeSide();else ctl?.abort()});
+
+// ---- rendering. textContent only: document text can never become live HTML ----
+const figs=s=>(s.replace(/\[\d+\]/g,"").match(/\d[\d,]*(?:\.\d+)?/g)||[]).map(x=>x.replace(/,/g,"")).filter((x,i,a)=>x.length>1&&!(/^20\d\d$/.test(x)&&a.some(y=>y.length>1&&!/^20\d\d$/.test(y)))); // a bare year marks everything
+function rich(p,s,find){s.split(/(\*\*.+?\*\*)/).forEach(x=>{const m=x.match(/^\*\*(.+)\*\*$/),to=m?el("strong"):p;if(m)p.append(to);
+ if(find)(m?m[1]:x).split(/(\d[\d,]*(?:\.\d+)?)/).forEach(y=>to.append(find.has(y.replace(/,/g,""))?el("mark","",y):y));else to.append(m?m[1]:x)})}
+function inline(p,s,find){if(find)return rich(p,s,find); // a claim is the text up to its citations, so both can light up together
+ for(const m of s.matchAll(/([^[]*(?:\[(?!\d+\])[^[]*)*)((?:\[\d+\]\s*)*)([.,;:!?)]*)/g)){if(!m[0])continue;const c=el("span",m[2]?"claim":""),lead=m[1].match(/^\s*/)[0];p.append(lead);rich(c,m[1].slice(lead.length).trimEnd()+(m[2]?"":m[1].match(/\s*$/)[0]));for(const[,n]of m[2].matchAll(/\[(\d+)\]/g)){const b=btn("c",n,()=>show(+n,p.closest(".a"),c));b.setAttribute("aria-label",("Show source "+n));c.append(b)}c.append(m[3]);p.append(c)}}
+function md(box,s,find){box.replaceChildren();let ul=null,tb=null;for(const l of s.split("\n")){let m;
+ if(/^\s*\|/.test(l)){if(/^[\s|:-]+$/.test(l))continue;ul=null;if(!tb){const w=el("div","tw");tb=el("table");w.append(tb);box.append(w)}const tr=el("tr"),h=!tb.rows.length;l.trim().replace(/^\||\|$/g,"").split("|").forEach(c=>{const d=el(h?"th":"td");tr.append(d);inline(d,c.trim(),find)});tb.append(tr);continue}tb=null;
+ if(m=l.match(/^(#{1,3})#* +(.*)/)){ul=null;const h=el(find?"strong":"h"+m[1].length);box.append(h);inline(h,m[2],find)}
+ else if(m=l.match(/^\s*(?:[-*]|\d+[.)]) +(.*)/)){if(!ul){ul=el("ul");box.append(ul)}const li=el("li");ul.append(li);inline(li,m[1],find)}
+ else{ul=null;if(l.trim()){const p=el("p");box.append(p);inline(p,l,find)}}}}
+
+// ---- evidence ----
+function closeSide(){$("#side").hidden=true;document.querySelectorAll(".claim.on").forEach(x=>x.classList.remove("on"))}
+function show(n,box,claim){closeSide();const s=$("#side"),used=box._s.filter(x=>x.used),list=used.length?used:box._s,find=new Set(claim?figs([...claim.childNodes].filter(x=>x.className!="c").map(x=>x.textContent).join(" ")):[]);claim?.classList.add("on");
+ const top=el("div","top");top.append(el("h2","","Sources"),btn("quiet","Close",closeSide));s.replaceChildren(top);let on;
+ for(const x of list){const d=el("div","src"),pickd=x.n==n||list.length==1,h=el("button");h.type="button";h.append(el("span","c",x.n)," ",el("strong","",x.name));if(x.where)h.append(el("div","w",x.where));h.setAttribute("aria-expanded",pickd);h.onclick=()=>show(x.n,box,claim);d.append(h);
+  if(pickd){const b=el("div","t");md(b,x.text,find);d.append(b,btn("link w","Show in Finder",()=>reveal(x.path)));on=d}s.append(d)}
+ s.hidden=false;s.scrollTop=0;if(on&&n!=list[0].n)s.scrollTop=on.offsetTop-s.offsetTop-52}
+const reveal=(path,open)=>call("/open",{path,open}).catch(e=>alert(e.message));
+
+// ---- what an answer leaves behind ----
+async function copy(b,box,text){const c=box.cloneNode(true);c.querySelectorAll(".c,details").forEach(x=>x.remove());const plain=text.replace(/\s*\[\d+\]/g,"").replace(/\*\*/g,"").replace(/^#+ /gm,"");
+ await navigator.clipboard.write([new ClipboardItem({"text/plain":new Blob([plain],{type:"text/plain"}),"text/html":new Blob([c.innerHTML],{type:"text/html"})})]);b.textContent="Copied";setTimeout(()=>b.textContent="Copy",1500)}
+function fileCard(f){const d=el("div","file"),r=el("div","row"),n=base(f.path);if(f.email){const m=el("div","mail");m.append(el("div","w","To "+f.email.to),el("strong","",f.email.subject),el("div","",f.email.body.trim()));d.append(m)}d.append(el("div",f.email?"w":"",f.email?"Draft, not sent":"Saved as "+n));
+ if(f.email)r.append(btn("btn go","Open in Mail",()=>{location.href=`mailto:${encodeURIComponent(f.email.to)}?subject=${encodeURIComponent(f.email.subject)}&body=${encodeURIComponent(f.email.body)}`}));
+ else if(/\.(docx|ics|md|txt)$/.test(n))r.append(btn("btn go","Open",()=>reveal(f.path,true)));r.append(btn("btn","Show in Finder",()=>reveal(f.path)));d.append(r);
+ const gaps=[...new Set((f.email?.body||f.text||"").match(/\[[^\]\n\d]*\b(?:your|name|title|date|company|team|phone|address|signature|insert)\b[^\]\n\d]*\]/gi))]; // "[Your Name]" must not go out unnoticed
+ if(gaps.length)d.append(el("div","err","Fill in before you use it: "+gaps.join(", ")));
+ if(f.check?.length)d.append(el("div","err","Not found in your documents"+": "+f.check.join(", ")));return d}
+function fold(cls,title,lines){const d=el("details",cls);d.append(el("summary","",title),...lines.map(x=>el("div","",x)));return d}
+
+const waits={"Not in the closest passages, looking further":"Not in the closest passages. Looking further, about 40 seconds","Checking this against more documents":"Draft. Checking it against more documents"};
+const did={find_files:"Looked for files",search_documents:"Searched documents",read_file:"Read a file",calculate:"Calculated",create_file:"Created a file",draft_email:"Drafted an email",create_event:"Created a calendar event",move_file:"Moved a file",delete_file:"Moved a file to the Trash"};
+async function run(url,body,c){const my=ctl=new AbortController();paint();const{turn}=c;
+ let box=el("div","a"),text="",st=el("div","st busy",(url=="/ask"||url=="/write"?"Searching":"Working"));st.setAttribute("role","status");turn.append(st);
+ const say=(x,busy)=>{st.textContent=x;st.classList.toggle("busy",!!busy)};
+ try{const r=await post(url,body,my.signal);if(!r.ok)throw Error((await r.json()).error);
+ const rd=r.body.pipeThrough(new TextDecoderStream()).getReader();let buf="";
+ for(;;){const{done,value}=await rd.read();if(done)break;buf+=value;const ls=buf.split("\n");buf=ls.pop();for(const l of ls){const e=JSON.parse(l),m=$("main"),stick=m.scrollHeight-m.scrollTop-m.clientHeight<80;
+  if(e.type=="status"){say(waits[e.text]||e.text,1);if(c.steps.length||url=="/do"){box.remove();text=""}else if(box.isConnected)box.classList.add("draft")}
+  else if(e.type=="token"){if(!box.isConnected)turn.append(box);text=e.restart?e.text:text+e.text;md(box,text)}
+  else if(e.type=="step"){box.remove();text="";const x=(did[e.tool]||e.tool);c.steps.push(x+(e.result.startsWith("Error")?": "+e.result:""));say(x,1)}
+  else if(e.type=="approval"){box.remove();say("Waiting for your decision");gate(e,c,st)}
+  else if(e.type=="error")throw Error(e.text);
+  else if(e.type=="done"){if(!box.isConnected)turn.append(box);box.classList.remove("draft");text=e.text||"";md(box,text);
+   box._s=e.sources||[];const names=new Set(box._s.filter(x=>x.used).map(x=>x.name)).size;say("");
+   if(names)st.append(btn("link","From "+plural(names,"document"),()=>show(box._s.find(x=>x.used).n,box)));else if(box._s.length)st.append(btn("link","See the closest passages",()=>show(box._s[0].n,box)));
+   else if(!c.steps.length)st.remove();
+   if(c.steps.length){st.remove();turn.append(fold("",plural(c.steps.length,"step"),c.steps))}
+   if(e.issues?.length)turn.append(fold("check",`Check ${plural(e.issues.length,"point")} before relying on this`,e.issues.map(i=>i.text.replace(/\s*\[\d+\]/g,"")+" ("+i.why+")")));
+   if(e.file)turn.append(fileCard({path:e.file,text}));(e.files||[]).forEach(f=>turn.append(fileCard(f)));
+   if(!e.refused&&text){const b=btn("quiet","Copy",()=>copy(b,box,text)),r=el("div","row");r.style.marginLeft="-.65rem";r.append(b);turn.append(r)}
+   if(url=="/ask")hist.push([body.text,e.text]);if(document.hidden)document.title="● RAGME"}
+  if(stick)m.scrollTop=m.scrollHeight}}
+ }catch(e){if(e.name!="AbortError")st.classList.add("err");say(e.name=="AbortError"?"Stopped":e.message);if(!$("#t").value&&turn.isConnected)$("#t").value=c.text} // nothing typed is ever lost
+ if(ctl==my)ctl=null;paint()}
+function gate(e,c,st){const g=el("div","gate"),del=e.tool=="delete_file",dir=p=>home(p).split("/").slice(0,-1).join("/");g.append(el("strong","",(del?"Move this file to the Trash?":"Move this file?")),el("div","f",base(e.src)),el("div","p",dir(e.src)));if(e.dst)g.append(el("div","f","→ "+base(e.dst)),el("div","p",dir(e.dst)));
+ const r=el("div","row"),go=ok=>{c.steps.push(base(e.src)+": "+(ok?"Approved":"Kept as is"));g.remove();st.remove();run("/approve",{task:e.task,id:e.id,ok},c)},no=btn("btn","Keep as is",()=>go(false));r.append(no,btn("btn"+(del?" danger":" go"),del?"Move to Trash":"Move file",()=>go(true)));g.append(r);c.turn.append(g);no.focus()}
+
+addEventListener("beforeunload",e=>{if(ctl)e.preventDefault()}); // a reload would lose work in progress
+// ---- documents ----
+const plain=w=>/password/i.test(w)?"locked with a password":/zip file|PDFium|Data format/i.test(w)?"damaged, or not the type its name says":w;
+const ferr=m=>$("#ferr").textContent=m||"";
+const add=p=>call("/folder",{add:p}).then(()=>{ferr();$("#fp").value="";poll()}).catch(e=>{ferr(e.message);if(!$("#d").open)$("#d").showModal()});
+const pick=()=>call("/pick").then(r=>r.path&&add(r.path)).catch(e=>{ferr(e.message);if(!$("#d").open)$("#d").showModal()});
+$("#pick").onclick=pick;$("#pf").onsubmit=e=>{e.preventDefault();add($("#fp").value)};$("#docs").onclick=()=>$("#d").showModal();$("#cl").onclick=()=>$("#d").close();$("#d").onclick=e=>{if(e.target==$("#d"))$("#d").close()}
+$("#quit").onclick=()=>{call("/quit").finally(()=>{$("#d").close();setTimeout(poll,600)})}
+let timer,seen="";async function poll(){clearTimeout(timer);const st=$("#status");let busy=true;
+ try{S=await call("/state");gone=false;busy=!S.ready||!!S.indexing;const n=S.docs-S.failed.length;st.textContent=(S.error||(!S.ready?"Loading the models":/^Reading/.test(S.indexing)?S.indexing:S.folders.length?plural(n,"document"):"No folders yet"));$("#docs").classList.toggle("bad",!!S.error);
+  const now=JSON.stringify([S.folders,S.failed]);if(now!=seen){seen=now;
+   $("#fl").replaceChildren(...S.folders.map(f=>{const li=el("li"),s=el("span","",base(f.path));s.append(el("small","",home(f.path)+", "+plural(f.n,"document")));li.append(s,btn("quiet","Remove",()=>call("/folder",{remove:f.path}).then(poll)));return li}));
+   const bad=$("#bad");bad.hidden=!S.failed.length;bad.replaceChildren(el("summary","",(plural(S.failed.length,"file")+" could not be read")),...S.failed.map(x=>el("div","",x.name+": "+plain(x.why))))}
+ }catch(e){gone=true;busy=false;st.textContent="RAGME is closed. Open it again to continue.";$("#docs").classList.add("bad")}
+ paint();timer=setTimeout(poll,busy?1000:15000)}
+// coming back from another app: pick up edited files without being asked (unchanged files cost only a stat)
+let last=0;addEventListener("focus",()=>{document.title="RAGME";if(S.ready&&!gone&&Date.now()-last>20000){last=Date.now();call("/folder",{}).then(poll).catch(poll)}else poll()});
+poll()
+</script></body></html>
