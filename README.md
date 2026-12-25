@@ -25,13 +25,21 @@ To remove it: `rm -rf ~/.local/share/ragme ~/Applications/RAGME.app ~/.ragme`
 | Mode | What it does |
 |---|---|
 | Ask | Quick cited answer. If nothing is found, or the answer rests on reasoning, it takes a second, wider look and replaces the quick answer. Until then the text is grey and marked as a draft |
-| Write | Collects facts, writes a document with citations, saves it as .docx in `~/Documents/RAGME Output` |
+| Write | Collects facts, writes a document with citations, corrects wrong sums and past dates written as still to come, saves it as .docx in `~/Documents/RAGME Output` with the quoted passages listed at the end |
 | Do | Finds and reads files, calculates, creates files, drafts emails, makes calendar files. Moving or deleting waits for your click |
 
-Reads `.md .txt .eml .html .csv .tsv .docx .xlsx .pptx .pdf .odt`. Scanned PDFs and old `.doc .xls .ppt .rtf` files and files not in English are
-listed under Documents as unreadable, never skipped silently.
+Reads `.md .txt .eml .html .csv .tsv .docx .xlsx .pptx .pdf .odt`, the old `.doc .xls .ppt .rtf`, and scanned PDFs through the text recognition built into macOS.
+Files it cannot read (locked, damaged, Word 95, not in English) are listed under Documents, never skipped silently.
+**Check figures from a scan against the page:** in poor or tightly set print a digit, comma or point can be misread. The source card says when a passage came from a scan.
 
-Click a yellow number to see the passage behind that sentence, with its figures marked. Edited files are picked up when you return to the window.
+- **Where to look.** The button beside Send limits a request to chosen folders or documents. Nothing else is searched or read, and if the answer is not there RAGME says so.
+- **Revise.** After a document is written, say what to change: "shorten the second paragraph", "rewrite it for the board". Untouched parts keep their words and citations, changes are marked in blue where they were made, and each changed part has its own Undo. Every version is a new file. "Revise this" picks up an earlier one.
+- **History.** Finished requests are kept on this Mac and survive a reload. A saved answer keeps the passages it quotes, even after you remove their folder, until you delete it under History.
+- **Word template.** Under Documents, choose your company's `.docx` or `.dotx`. Header, footer, margins and styles are kept. Put `{{content}}` where the text should go, or it replaces the body. RAGME works on a copy.
+
+While RAGME works, the Sources panel shows it: a map of the documents each search finds, and the pages being read at that moment.
+Then every citation gets its exact quote and the grounds that decided it, such as "Passage contains 12 May" or "Closest in meaning". These come from the code that matches sentences to passages, not from the model.
+Click a citation number, a document on the map or a card to light up all three. Edited files are picked up when you return to the window.
 
 ## What is enforced by code, not by asking the model
 
@@ -53,8 +61,8 @@ Add one of `search ask write do` to run a part. `eval/heldout` is the final test
 
 ## Layout
 
-`ragme/engine.py` models, `index.py` parsing and search, `assistant.py` the three modes, `server.py` + `ui.html` the app.
-Your index is in `~/.ragme` (readable only by you). Delete that folder to erase everything RAGME remembers.
+`ragme/engine.py` models, `index.py` parsing and search, `legacy.py` old Office files and scans, `history.py` past conversations, `assistant.py` the three modes, `server.py` + `ui.html` the app.
+Your index, history and template are in `~/.ragme` (readable only by you). Delete that folder to erase everything RAGME remembers.
 Models leave memory after 10 idle minutes (`RAGME_IDLE`, in seconds).
 
 ## From source
@@ -70,4 +78,4 @@ git clone https://github.com/hoeio/RAGME && cd RAGME
 MIT, see `LICENSE`. Setup downloads these separately, under their own licenses: [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT),
 [Gemma 4 E4B](https://huggingface.co/unsloth/gemma-4-E4B-it-qat-GGUF) (Apache 2.0), [bge-m3](https://huggingface.co/gpustack/bge-m3-GGUF) (MIT),
 [bge-reranker-v2-m3](https://huggingface.co/gpustack/bge-reranker-v2-m3-GGUF) (Apache 2.0) and [uv](https://github.com/astral-sh/uv) (MIT or Apache 2.0).
-The company, people and documents in `eval/corpus` are made up.
+The company, people and documents in `eval/corpus` and `eval/old` are made up.

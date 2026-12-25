@@ -4,6 +4,7 @@ from pathlib import Path
 T = Path(tempfile.mkdtemp()).resolve()
 os.environ.update(RAGME_OUT=str(T / "out"), RAGME_TRASH=str(T / "trash"), RAGME_TODAY="2026-12-23")
 from ragme import assistant as A, index as I
+A.TEMPLATE = T / "template"  # never the user's own
 
 
 class FakeEngine:
@@ -102,7 +103,7 @@ def test_hostile_folder():
     t = time.time(); ix.sync(); os.chmod(d / "locked", 0o755)
     assert time.time() - t < 10 and not hits, (time.time() - t, hits)
     by = {x["name"]: x["error"] for x in ix.docs()}
-    assert by["a.html"] is None and by["b.doc"] and by["e.docx"] and by["a.md"] is None and "pipe.txt" not in by, by
+    assert by["a.html"] is None and by["b.doc"] is None and by["d.rtf"] and by["e.docx"] and by["a.md"] is None and "pipe.txt" not in by, by
     assert I.parse(d / "a.html")[0][1].strip() == "# Title\n\ncafé text"
     assert "textutil" not in "".join(l for l in Path(I.__file__).read_text().splitlines() if not l.strip().startswith("#"))
     # reading while indexing neither blocks nor corrupts
@@ -155,6 +156,97 @@ def test_citation_evidence():
     # a date the user typed is not evidence, and a percentage is not an amount
     assert fix("Approved 2 November 2026, so 60 days apply [1].", "approved on 2 November 2026") == "Approved 2 November 2026, so 60 days apply [2]."
     assert fix("Spending was USD 2.6 billion [1].") == "Spending was USD 2.6 billion [3]."
+
+
+def test_reasons_and_quotes():
+    h = [{"text": "Rent is 500\nper month. Pets are welcome.", "name": "a", "heading": "", "date": "", "path": "/a", "label": ""},
+         {"text": "| Item | USD |\n| Deposit | 900 |\n| Key | 15 |", "name": "b", "heading": "", "date": "", "path": "/b", "label": ""}]
+    why = []
+    text = A.fix_cites(FakeEngine(), "Rent is 500 [1]. The deposit is 900 [1].", h, why=why)
+    assert text == "Rent is 500 [1]. The deposit is 900 [2].", text
+    assert [[c["n"] for c in w] for w in why] == [[1], [2]], why
+    assert why[0][0]["why"] == ["Passage contains 500", "Closest in meaning", "Chosen while writing"], why
+    assert why[1][0] == {"n": 2, "quote": "| Deposit | 900 |", "why": ["Passage contains 900"]}, why
+    assert "500" in why[0][0]["quote"] and all(c["quote"] in h[c["n"] - 1]["text"] for w in why for c in w)
+    why, named = [], [{"text": "The board approved the plan.", "name": "Minutes 12 May 2026.docx", "heading": "", "date": ""}]
+    A.fix_cites(FakeEngine(), "The 12 May meeting approved it [1].", named, why=why)
+    assert why[0][0]["why"][0] == "File name or heading contains 12 May", why
+    # the PDF broke this line: the quote is still the original, letter for letter; what is not there is never quoted
+    assert A.quote("Notify within\nforty-eight  hours. Next.", "Notify within forty-eight hours.") == "Notify within\nforty-eight  hours."
+    assert A.quote("Rent is 500", "Rent is 600") == ""
+    assert [A.shown(f) for f in ("d5-12", "m2026-3", "1200000", "44%", "14:00", "CR-07", "2.5", "007")] == ["12 May", "March 2026", "1,200,000", "44%", "14:00", "CR-07", "2.5", "007"]
+    assert A.shown("970000000", "Profit was 0.97 billion, up 3%") == "0.97 billion"
+
+
+def test_search_is_shown():
+    class Talks(FakeEngine):
+        def chat(self, messages, max_tokens=0, **kw):
+            yield "The daily allowance is USD 50 [1]."
+            return {"role": "assistant", "content": ""}
+    d, ix = setup("shown")
+    ev = list(A.ask(Talks(), ix, "What is the daily allowance?"))
+    kinds = [e["type"] for e in ev]
+    assert kinds.index("found") < kinds.index("token") and kinds[-2:] == ["citing", "done"], kinds
+    doc = next(e for e in ev if e["type"] == "found")["docs"][0]
+    assert set(doc) == {"path", "name", "where", "date", "text"} and doc["text"]
+    done = ev[-1]
+    assert {c["n"] for w in done["claims"] for c in w} == {s["n"] for s in done["sources"] if s["used"]} and "date" in done["sources"][0]
+
+
+def test_word_file():
+    from docx import Document
+    md = "# Brief\n\n1. One\n2. Two\n\n## Next\n\n1. Uno\n\n| Item | USD |\n|---|---|\n| Rent | 500 |\n\n> Rent is 500 per month."
+    doc = Document(A.save("brief.docx", md))
+    num = [p._p.pPr.numPr.numId.val for p in doc.paragraphs if p.style.name == "List Number"]
+    assert num[0] == num[1] != num[2], num  # each list starts at 1
+    assert "PAGE" in doc.sections[0].footer._element.xml and "tblHeader" in doc.tables[0].rows[0]._tr.xml
+    assert doc.paragraphs[-1].style.name == "Quote" and doc.paragraphs[-1].text == "Rent is 500 per month."
+    odd = Document(A.save("odd.docx", "1. One\n\n1. Two\n\n> forty\ufffeeight\x02 hours"))  # a PDF's broken hyphen must not cost the document
+    assert odd.paragraphs[-1].text == "forty-eight hours" and len({p._p.pPr.numPr.numId.val for p in odd.paragraphs[:2]}) == 1
+    h = [{"text": "x", "name": "a.md", "heading": "Terms", "label": "", "date": "", "path": "/a"}]
+    why = [[{"n": 1, "quote": q, "why": []}] for q in ("Rent is 500.", "Rent is 500. It is\ndue monthly.", "| Rent | **500** |", "")]
+    assert A.sources_md(h, "Rent [1].", why) == "## Sources\n**[1] a.md** · Terms\n> Rent is 500. It is due monthly.\n> Rent | 500"
+
+
+def test_past_written_as_pending():
+    late = ("Talks are scheduled to begin in April 2026 [1].", "It is planned for 2026-12-22.", "The notice will go out on 1 December.")
+    fine = ("Under the contract of 4 May 2026, payment is due within 30 days [1].", "The policy approved on 4 May 2026 will apply to all new staff from next year.",
+            "We will keep the rate agreed on 4 May 2026.", "The audit will start on 4 January 2027.", "The audit will start on 15 January.", "Work began on 1 May 2026.", "Talks were scheduled for 1 May 2026.", "It may be planned.",
+            "The order of 1 May 2026 will arrive on 9 January 2027.", "It is due on 23 December 2026.", "It is due on 31 November 2026.")
+    assert all(map(A.overdue, late)) and not any(map(A.overdue, fine)), [s for s in fine if A.overdue(s)]
+
+
+def test_what_could_not_be_corrected_is_flagged():
+    class Writes(FakeEngine):
+        def chat(self, *a, **k): yield "# Note\nThe daily allowance is USD 50 [1]. The review will start on 4 May 2026 [1]."
+    d, ix = setup("late")
+    done = list(A.write(Writes(pick="allowance"), ix, "Write a note on the allowance"))[-1]
+    assert any(i["text"].startswith("The review will start") and "has passed" in i["why"] for i in done["issues"]), done["issues"]
+
+
+def test_only_faulty_sentences_are_rewritten():
+    h = [{"text": "Talks with Ann from 4 May 2026. Rent is 500.", "name": "a", "heading": "", "date": "", "path": "/a"}]
+    class Says(FakeEngine):
+        def __init__(self, reply): super().__init__(); self.reply = reply
+        def chat(self, *a, **k): yield self.reply
+    text = "# T\n- Talks will start on 4 May 2026 [1].\n- Rent is 500 [1]. It is due monthly."
+    wrong = A.faults(text)
+    assert [s for s, _ in wrong] == ["- Talks will start on 4 May 2026 [1]."], wrong
+    fix = lambda reply: A.repair(Says(reply), [], text, wrong, h)
+    assert fix("1. Talks were planned to start on 4 May 2026.") == text.replace("will start on 4 May 2026", "were planned to start on 4 May 2026")
+    for bad in ("", "1. Talks were planned.", "1. Talks will begin on 4 May 2026.", "1. Talks started on 4 May 2026 with 77 people."):  # silent, lost the date, not fixed, invented
+        assert fix(bad) == text, bad
+    text = "Talks are scheduled to begin on 4 May 2026 [1]."
+    assert A.repair(Says("1. Talks happened."), [], text, A.faults(text), h) == "Talks were scheduled to begin on 4 May 2026 [1]."
+    # a sentence is replaced whole or not at all
+    for text, reply, want in (("The rollout [1] is scheduled for 4 May 2026 [1].", "The rollout was scheduled for 4 May 2026.", "The rollout was scheduled for 4 May 2026 [1]."),
+                              ("Dr. Ann will present on 4 May 2026 [1].", "Dr. Ann was to present on 4 May 2026.", "Dr. Ann was to present on 4 May 2026 [1]."),
+                              ("Rent is 500. [1] Talks will start on 4 May 2026. [1]", "Talks were to start on 4 May 2026.", "Rent is 500. [1] Talks were to start on 4 May 2026 [1].")):
+        got = A.repair(Says("1. " + reply), [], text, A.faults(text), h)
+        assert got == want, got
+    text = "The new parking and canteen rules will start for everyone on 4 May 2026 [1]."
+    assert A.repair(Says("1. Rules started on 4 May 2026."), [], text, A.faults(text), h) == text  # dropped half of it
+    assert "comes to 1,000" in A.faults("The total is 2 x 500 = 1,100 [1].")[0][1]
 
 
 def test_calculation_checks():
@@ -257,6 +349,175 @@ def test_only_our_own_files_open():
         p = A.save(name, "x"); server.Handler.open_file(h, {"path": str(p), "open": True}); assert ran[-1][1:-1] == flag, ran[-1]
     try: server.Handler.open_file(h, {"path": str(T / "secret.txt"), "open": True}); assert False
     except ValueError: pass
+
+
+def test_old_office_files():
+    import time
+    from ragme import legacy
+    old = Path(__file__).parent / "eval/old"
+    text = I.parse(old / "vendors.doc")[0][1]
+    assert "| Three-year total cost (USD) | 412,000 | 388,000 | 455,000 |" in text and "30 April 2027" in text, text
+    text = I.parse(old / "prices.xls")[0][1]
+    assert "# Prices" in text and "2026-03-01" in text and "68500.5" in text, text
+    (T / "x.rtf").write_bytes(rb"{\rtf1\ansi{\fonttbl{\f0 Arial;}}{\info{\title hidden}}Rent is \b USD\b0  1,200\'a0a month\par caf\'e9 \u8364? 5\par\trowd\intbl a\cell b\cell\row}")
+    text = I.parse(T / "x.rtf")[0][1]
+    assert "Rent is USD 1,200" in text and "café € 5" in text and "| a | b |" in text and "hidden" not in text and "Arial" not in text, text
+    for name, data in (("cut.doc", (old / "vendors.doc").read_bytes()[:9000]), ("cut.xls", (old / "prices.xls").read_bytes()[:2500]), ("bad.ppt", b"x" * 900)):
+        (T / name).write_bytes(data)
+        try: I.parse(T / name); assert False, name
+        except Exception as e: assert str(e), name  # reported for this file; the folder goes on
+    (T / "many.rtf").write_bytes(rb"{\rtf1 x" + rb"\trowd" * 400_000 + b"}"); t = time.time(); I.parse(T / "many.rtf"); assert time.time() - t < 8  # not quadratic
+    (T / "del.rtf").write_bytes(rb"{\rtf1 Fee {\deleted USD 500}{\revised USD 900}\par}"); assert "500" not in I.parse(T / "del.rtf")[0][1]
+    font = bytes.fromhex("4f4a0300514a0300"); b = (old / "vendors.doc").read_bytes(); assert font in b
+    (T / "del.doc").write_bytes(b.replace(font, bytes.fromhex("0008010108010000"), 1)); text = I.parse(T / "del.doc")[0][1]  # one stretch now marked "deleted in review"
+    assert "Kestrel" in text and len(text) < len(I.parse(old / "vendors.doc")[0][1]) - 5, text
+    # a file an older version refused is read now, without the user touching it
+    d, ix = setup("retry"); (d / "p.xls").write_bytes((old / "prices.xls").read_bytes()); ix.sync()
+    ix.db.execute("UPDATE docs SET error='old .xls format: save it as .docx' WHERE path LIKE '%p.xls'"); ix.db.commit()
+    ix = I.Index(FakeEngine(), T / "retry.db"); ix.sync(); assert not any(x["error"] for x in ix.docs())
+    assert legacy.AMOUNT.sub("N", "74.000.000 and 81,400.000 but 192.168.100.200, 3.125 and 185,000") == "N and N but 192.168.100.200, 3.125 and 185,000"
+
+
+def test_scanned_pdf():
+    import pypdfium2 as P, zlib
+    page = P.PdfDocument(Path(__file__).parent / "eval/corpus/Invoice_INV-2026-0412_Bluepine.pdf")[0]
+    a = page.render(scale=2, grayscale=True).to_numpy(); h, w = a.shape[:2]; z = zlib.compress(a.tobytes())
+    objs = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1>>", b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 %d %d]/Resources<</XObject<</I 4 0 R>>>>/Contents 5 0 R>>" % (w // 2, h // 2),
+            b"<</Subtype/Image/Width %d/Height %d/ColorSpace/DeviceGray/BitsPerComponent 8/Filter/FlateDecode/Length %d>>stream\n%s\nendstream" % (w, h, len(z), z)]
+    c = b"q %d 0 0 %d 0 0 cm /I Do Q" % (w // 2, h // 2); objs.append(b"<</Length %d>>stream\n%s\nendstream" % (len(c), c))
+    (T / "scan.pdf").write_bytes(b"%PDF-1.4\n" + b"".join(b"%d 0 obj\n%s\nendobj\n" % (i, o) for i, o in enumerate(objs, 1)) + b"trailer<</Size 6/Root 1 0 R>>")
+    label, text = I.parse(T / "scan.pdf")[0]
+    import threading  # two threads in pdfium at once used to kill the app
+    ts = [threading.Thread(target=lambda: [I.parse(p) for p in (Path(__file__).parent / "eval/corpus").glob("*.pdf")]) for _ in range(4)]; [x.start() for x in ts]; [x.join() for x in ts]
+    want = {n for n in A.numbers(page.get_textpage().get_text_range()) if len(n) > 2}
+    assert label == "p.1, scan" and want and not want - A.numbers(text), (label, want - A.numbers(text), text)
+
+
+def test_scope():
+    d, ix = setup("scope"); (d / "sub").mkdir(); (d / "sub/b.md").write_text("Daily allowance is USD 70."); (d / "subway.md").write_text("Allowance on the subway."); ix.sync()
+    names = lambda i: {h["name"] for h in i.search("allowance", k=9)}
+    assert names(ix) == {"a.md", "contract.txt", "b.md", "subway.md"}
+    v = ix.only([str(d / "sub")]); assert names(v) == {"b.md"} == {x["name"] for x in v.docs()}  # not subway.md
+    assert {n for _, n in v.nearest_docs("allowance", 5)} == {"b.md"} and {h["name"] for h in v.search("allowance", after="")} == {"b.md"}
+    t = A.Task(FakeEngine(), v, "x"); assert "USD 50" not in t.seen
+    try: t._file("a.md"); assert False
+    except ValueError: pass
+    one = ix.only([str(d / "sub/b.md")]); (d / "sub/b.md").unlink(); ix.sync(); (d / "zz.md").write_text("Secret allowance."); ix.sync()
+    assert not one.search("allowance", k=9), one.search("allowance", k=9)  # the new file may have got the old one's id
+    (d / "zz.md").unlink(); (d / "sub/b.md").write_text("Daily allowance is USD 70."); ix.sync(); v = ix.only([str(d / "sub")])
+    (d / "sub/c.md").write_text("New allowance."); v.sync(); assert names(v) == {"b.md", "c.md"} and len(names(ix)) == 5  # the real index learned it too
+    try: ix.only([str(d / "sub"), str(d / "gone.md")]); assert False
+    except ValueError as e: assert "gone.md" in str(e)
+
+
+def test_rename_stays_in_its_folder():
+    d, ix = setup("rename"); (d / "sub").mkdir(); (d / "sub/b.md").write_text("x"); ix.sync(); t = A.Task(FakeEngine(), ix, "x")
+    assert t._plan("move_file", {"file": "b.md", "to": "c.md"})["dst"] == str(d / "sub/c.md") and t._plan("move_file", {"file": "b.md", "to": "new/c.md"})["dst"] == str(d / "new/c.md")
+
+
+def test_history():
+    from ragme.history import History
+    p = T / "h.db"; h = History(p); done = {"type": "done", "text": "It is USD 50 [1].", "sources": []}
+    c, a = h.add(None, "ask", "What is  the allowance?", [], done); c2, _ = h.add(c, "write", "A 100% brief", ["/x"], done); assert c == c2
+    other, _ = h.add("unknown", "ask", "Zebra UNIQUEWORD", [], done); assert other not in (c, "unknown")
+    h = History(p); assert [x["n"] for x in h.chats()] == [1, 2] and h.chats()[1]["title"] == "What is the allowance?"
+    assert [x["id"] for x in h.chats("usd ALLOWANCE")] == [c] and len(h.chats("100%")) == 1 and not h.chats("1_0")
+    assert [t["scope"] for t in h.turns(c)] == [[], ["/x"]] and h.turn(a) == ("ask", done)
+    h.delete(other); assert b"UNIQUEWORD" not in p.read_bytes() and len(h.chats()) == 1
+    m, new = h.mark(c), h.mark(None); h.delete(c); assert h.add(c, "ask", "x", [], done, m) == (None, None) and h.add(None, "ask", "x", [], done, new)[0]
+    h.delete(); assert h.add(None, "ask", "x", [], done, new) == (None, None) and not h.chats()  # still being answered when it was deleted
+    (T / "bad.db").write_text("not a database" * 99); assert not History(T / "bad.db").chats() and list(T.glob("bad.db.damaged-*"))
+    top = h.add(c, "ask", "x", [], done)[1]; h.delete(); assert not h.chats() and h.turn(top) == (None, None) and h.add(None, "ask", "y", [], done)[1] > top  # an id never comes to mean another document
+
+
+OLD = "# Brief\n\nThe rent is USD 900 per month [1].\n\n## Risks\n\nThe roof leaks in heavy rain [1]. Repairs are not booked [2].\n\n| Item | Cost |\n|---|---|\n| Roof | 500 [2] |"
+
+
+def test_edits():
+    parts = A.blocks(OLD); assert len(parts) == 5 and "<<4>> (paragraph)" in A.numbered(parts)
+    assert A.pointed(parts, "Shorten the second paragraph") == [("second paragraph", [4])] and A.pointed(parts, "drop the last section, table 1") == [("last section", [3, 4, 5]), ("table 1", [5])]
+    letter = A.blocks("**To:** A\n\nOne.\n\n**Orders**\n\nAs follows:\n\nTwo."); assert A.pointed(letter, "2nd paragraph") == [("2nd paragraph", [5])] and not A.pointed(letter, "warmer tone")
+    try: A.pointed(letter, "shorten the fifth paragraph"); assert False
+    except ValueError as e: assert "I count 2 paragraphs" in str(e)
+    assert A.kinds(A.blocks("Dates are:\n*   A: 1 May\n*   B\nThen\n| a |\n| b |")) == ["lead-in", "list", "table"]
+    join = lambda r: "\n".join(b for b, _ in A.apply_edits(parts, r))
+    assert [i for _, i in A.apply_edits(parts, "<<4>>\nThe roof leaks [1].")] == [0, 1, 2, None, 4]
+    assert "## Risks" not in join("<<3>>\nDELETE\n<<4>> (paragraph 2)\nShort.\n\n<<5+>>\nLast.") and join("<<5+>>\nLast.").endswith("\nLast.") and join("<<0+>>\nFirst.").startswith("First.")
+    assert A.still_cited("| Step | Cost |\n|---|---|\n| Roof | 500 |", "- Roof 500 [2]").endswith("|---|---|\n| Roof | 500 [2] |") and A.still_cited("New.", "Old [1].") == "New [1]."
+    assert join("<<4>>\nThe roof leaks [1].\n\n| Item | Cost |\n|---|---|\n| Roof | 500 |") == join("<<4>>\nThe roof leaks [1].")  # the table is not written twice
+    for bad in ("Sure! <<4>> x", "Sure!\n<<4>>\nx", "<<9>>\nx", "no form", "<<0>>\nx"): assert A.apply_edits(parts, bad) is None, bad
+    assert A.changes("A is 5 [1]. B stays [2].", "A is 6 [2]. B stays [1].") == [["-", "A is 5."], ["+", "A is 6."]]
+    src = [{"n": n, "name": "s", "path": "p", "where": "", "text": "word " * 300, "date": "", "used": n == 3} for n in (1, 2, 3)]
+    hits, text, why = A.carried(src, "x [3].", [[{"n": 3, "quote": "", "why": []}]], room=700)
+    assert text == "x [2]." and why[0][0]["n"] == 2 and hits[0]["id"] == -1 and len(hits) == 2
+
+
+def test_revision_leaves_the_rest_alone():
+    class E(FakeEngine):
+        reply = "<<4>>\nThe roof leaks [1]."
+        def ask(self, *a, **k): return "NONE"
+        def chat(self, m, *a, **k): yield from self.reply
+    d, ix = setup("revise"); src = [{"n": 1, "name": "lease", "path": "l", "where": "", "text": "The rent is USD 900 per month. The roof leaks in heavy rain.", "date": "", "used": True},
+                                    {"n": 2, "name": "log", "path": "g", "where": "", "text": "Repairs are not booked. Roof | 500", "date": "", "used": True}]
+    why = [[{"n": 1, "quote": "K", "why": ["kept"]}]] + [[{"n": n, "quote": "", "why": []}] for n in (1, 2, 2)]
+    prev = {"text": OLD, "sources": src, "claims": why}
+    e = list(A.revise(E(), ix, "shorten the second paragraph", prev))[-1]
+    assert e["text"] == OLD.replace("The roof leaks in heavy rain [1]. Repairs are not booked [2].", "The roof leaks [1]."), e["text"]
+    assert A.undo(e | {"file": None}, [i for i, p in enumerate(e["parts"]) if "old" in p])["text"] == "\n\n".join(A.blocks(OLD))  # undoing everything gives back the document
+    assert len(e["claims"]) == 3 and e["claims"][0] == why[0] and e["claims"][2] == why[3] and e["changes"][-1] == ["+", "The roof leaks."]
+    first = Path(e["file"]); e2 = list(A.revise(E(), ix, "again, for USD 77", e | {"text": OLD, "claims": why}))[-1]
+    assert Path(e2["file"]) != first and first.exists() and "USD 77" in e2["asked"]  # a new file each time
+    e3 = list(A.revise(None, ix, "Remove the last section.", {"text": "# T\n\nA.\n\n## B\n\nC.", "sources": [], "claims": []}))[-1]; assert e3["text"] == "# T\n\nA."  # no model needed
+    E.reply = "<<ALL>>\n# Letter\n\nThe rent is USD 900 per month [1]."; ev = list(A.revise(E(), ix, "as a letter", prev))
+    assert ev[-1]["text"].startswith("# Letter") and "".join(x["text"] for x in ev if x["type"] == "token").startswith("# Letter")
+    for E.reply in ("Which part do you mean?", "<<3>>\n## Risks"):
+        try: list(A.revise(E(), ix, "x", prev)); assert False
+        except ValueError: pass
+
+
+def test_undo():
+    c = lambda n, q: [{"n": n, "quote": q, "why": []}]
+    old, new = "# T\n\nA is 5 [1]. B is 6 [2].\n\nGone [2].\n\nStays [1].", "# T\n\nA is 5 [1].\n\nStays [1].\n\nCame [2]."
+    parts = A.compared(old, new, [c(1, "a"), c(2, "b"), c(2, "g"), c(1, "s")], [c(1, "a"), c(1, "s"), c(2, "c")], 2)
+    # two paragraphs became one: they go back together
+    assert [(p.get("old"), p["new"]) for p in parts] == [(None, "# T"), ("A is 5 [1]. B is 6 [2].\n\nGone [2].", "A is 5 [1]."), (None, "Stays [1]."), ("", "Came [2].")], parts
+    src = [{"n": n, "name": f"s{n}", "path": "p", "where": "", "text": "A is 5. B is 6.", "date": "", "used": True} for n in (1, 2)]
+    prev = {"text": new, "sources": src, "claims": [], "parts": parts, "asked": "x", "file": A.save("T.docx", new).as_posix()}
+    before = Path(prev["file"]).read_bytes()
+    e = A.undo(prev, [1]); assert e["text"] == old + "\n\nCame [2]." and [k[0]["quote"] for k in e["claims"]] == ["a", "b", "g", "s", "c"]
+    assert [i for i, p in enumerate(e["parts"]) if "old" in p] == [3] and e["file"] != prev["file"] and Path(prev["file"]).read_bytes() == before and e["revised"] == {"name": Path(prev["file"]).stem}
+    assert A.undo(e, [3])["text"] == old and not any("old" in p for p in A.undo(prev, [1, 3])["parts"])
+    gone = A.compared("A [1].\n\nB [1].", "A [1].", [c(1, "a"), c(1, "b")], [c(1, "a")], 1); assert A.undo(prev | {"parts": gone}, [1])["text"] == "A [1].\n\nB [1]."
+    assert not any("old" in p for p in A.compared("Same [1].", "Same [2].", [c(1, "")], [c(2, "")], 2))  # another citation number is not a change
+    for bad in ([], [0], [9], [-1], ["1"], [True], "1", None):
+        try: A.undo(prev, bad); assert False, bad
+        except ValueError: pass
+    try: A.undo({"text": new, "sources": []}, [1]); assert False  # saved before changes were kept
+    except ValueError: pass
+
+
+def test_word_template():
+    from docx import Document
+    md = "# Plan\n\nIntro **bold**\n\n- one\n\n1. first\n2. second\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n> said"
+    t = Document(); t.sections[0].header.paragraphs[0].text = "ACME Corp"; t.sections[0].left_margin = 123 * 12700; t.styles["Normal"].font.name = "Georgia"
+    t.add_paragraph("Old text"); t.add_section(); t.add_paragraph("More old text"); t.save(T / "Letterhead.docx")
+    A.set_template(T / "Letterhead.docx"); assert A.template().name == "Letterhead.docx"
+    r = Document(A.save("p.docx", md)); body = "\n".join(p.text for p in r.paragraphs)
+    assert "Old text" not in body and "More old" not in body and body.startswith("Plan") and r.sections[-1].header.paragraphs[0].text == "ACME Corp"
+    assert r.styles["Normal"].font.name == "Georgia" and r.sections[0].left_margin == 123 * 12700 and not r.sections[0].footer.paragraphs[0]._p.xpath(".//w:fldSimple") and r.core_properties.title == "Plan"
+    # text goes where {{content}} stands, also when Word has cut the word in pieces; styles the template lacks are imitated
+    t = Document(); t.add_paragraph("Dear reader"); p = t.add_paragraph("{{con"); p.add_run("tent}}"); t.add_paragraph("Regards")
+    for s in ("List Bullet", "List Number", "Table Grid", "Quote", "Title"): t.styles[s].element.getparent().remove(t.styles[s].element)
+    t.save(T / "Slot.docx"); A.set_template(T / "Slot.docx"); assert [x.name for x in A.TEMPLATE.iterdir()] == ["Slot.docx"]
+    r = Document(A.save("p.docx", md)); lines = [p.text for p in r.paragraphs if p.text]
+    assert lines == ["Dear reader", "Plan", "Intro bold", "• one", "1. first", "2. second", "said", "Regards"], lines
+    assert r.tables[0]._tbl.tblPr.xpath("./w:tblBorders") and r.tables[0].cell(1, 1).text == "2"
+    t = Document(); t.add_table(1, 1).cell(0, 0).text = "{{content}}"; t.save(T / "Cell.docx"); t = Document(); t.add_paragraph("Ref {{content}} Regards"); t.save(T / "Words.docx"); (T / "no.docx").write_text("x"); (T / "m.docm").write_text("x")
+    for bad in ("Cell.docx", "Words.docx", "no.docx", "m.docm"):
+        try: A.set_template(T / bad); assert False, bad
+        except ValueError: assert A.template().name == "Slot.docx" and len(list(A.TEMPLATE.iterdir())) == 1  # the good one stays
+    A.template().write_text("broken"); p = A.save("p.docx", md); assert "without template" in p.name and Document(p).paragraphs[0].text == "Plan"
+    A.set_template(None); assert A.template() is None
 
 
 if __name__ == "__main__":

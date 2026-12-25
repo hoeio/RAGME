@@ -1,15 +1,14 @@
 """Read files -> chunks -> SQLite (keyword + vectors) -> hybrid search with reranking."""
-import csv, io, os, re, sqlite3, stat, threading, unicodedata, zipfile
+import copy, csv, io, json, os, re, sqlite3, stat, struct, subprocess, threading, unicodedata, zipfile
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 from pathlib import Path
 import numpy as np
+from . import legacy
 from .engine import HOME
 
 TEXT = {".md", ".txt", ".eml", ".log"}
 HTML = {".html", ".htm"}
-# Listed so the user is told, not silently skipped. Do NOT read these with macOS textutil: it hands files to a system
-# helper outside our sandbox, and that helper downloads URLs found in the document.
 LEGACY = {".doc", ".rtf", ".ppt", ".xls"}
 KINDS = TEXT | HTML | LEGACY | {".csv", ".tsv", ".docx", ".pdf", ".xlsx", ".pptx", ".odt"}
 MAX_BYTES, MAX_UNZIP = 50_000_000, 60_000_000
@@ -41,18 +40,40 @@ def _docx(path):
 
 def _pdf(path):
     import pypdfium2 as pdfium
-    with pdfium.PdfDocument(path) as pdf:
-        return [(f"p.{i + 1}", p.get_textpage().get_text_range().replace("\r\n", "\n")) for i, p in enumerate(pdf)]
+    with legacy.PDFIUM:
+        pdf = pdfium.PdfDocument(path)
+    try:
+        with legacy.PDFIUM:
+            pages = list(pdf)
+            out = [(f"p.{i + 1}", p.get_textpage().get_text_range().replace("\r\n", "\n")) for i, p in enumerate(pages)]
+            # a page with a picture and next to no text is a scan, perhaps with a stamp or page number typed over it
+            scans = [i for i, (_, t) in enumerate(out) if len(t.strip()) < 40 and any(True for _ in pages[i].get_objects([pdfium.raw.FPDF_PAGEOBJ_IMAGE], max_depth=3))]
+        try:
+            texts = legacy.recognise([pages[i] for i in scans])
+        except (ValueError, OSError, subprocess.SubprocessError):
+            if not any(t.strip() for _, t in out):
+                raise ValueError("a scan, and text recognition failed on this Mac") from None
+            texts = ["This page is a picture. RAGME could not read it."] * len(scans)  # the other pages still count
+        for i, t in zip(scans, texts):
+            if len(t) > len(out[i][1].strip()):
+                out[i] = f"p.{i + 1}, scan", t
+        return out
+    finally:
+        with legacy.PDFIUM:
+            pdf.close()
 
 
 def _xlsx(path):
     from openpyxl import load_workbook
     wb = load_workbook(path, read_only=True, data_only=True)
     try:
-        sheets = [(ws.title, _rows(ws.iter_rows(values_only=True))) for ws in wb]
-        return [("", f"# {name}\n\n{rows}") for name, rows in sheets if rows]  # as a heading, the sheet name is searchable
+        return _sheets((ws.title, ws.iter_rows(values_only=True)) for ws in wb)
     finally:
         wb.close()
+
+
+def _sheets(sheets):
+    return [("", f"# {name}\n\n{t}") for name, rows in sheets if (t := _rows(rows))]  # as a heading, the sheet name is searchable
 
 
 def _zipxml(path, pattern, label):  # zipped XML: .pptx has <*:t> text runs inside <*:p>
@@ -102,8 +123,6 @@ def _decode(b):
 def parse(path):
     path, ext = Path(path), Path(path).suffix.lower()
     st = path.stat()
-    if ext in LEGACY:
-        raise ValueError(f"old {ext} format: save it as .docx, .xlsx, .pptx or PDF")
     if st.st_flags & 0x40000000:  # SF_DATALESS: opening it would trigger a download
         raise ValueError("only in iCloud: download it in Finder first")
     if st.st_size > MAX_BYTES:
@@ -112,6 +131,10 @@ def parse(path):
         with zipfile.ZipFile(path) as z:
             if sum(i.file_size for i in z.infolist()) > MAX_UNZIP:
                 raise ValueError("file expands to an unreasonable size")
+    if ext in {".doc", ".xls"}:  # other programs export web pages or RTF under these names
+        with open(path, "rb") as f:
+            top = f.read(200).lstrip(b"\xef\xbb\xbf \r\n\t").lower()
+        ext = ".rtf" if top.startswith(b"{\\rtf") else ".html" if top.startswith(b"<") else ext
     if ext in TEXT:
         parts = [("", _decode(path.read_bytes()))]
     elif ext in HTML:
@@ -129,11 +152,20 @@ def parse(path):
         parts = _xlsx(path)
     elif ext == ".pptx":
         parts = _zipxml(path, r"ppt/slides/slide\d+\.xml", "slide")
+    elif ext in {".doc", ".ppt"}:
+        try:
+            parts = (legacy.doc if ext == ".doc" else legacy.ppt)(path)
+        except (struct.error, IndexError, KeyError, RecursionError):
+            raise ValueError("damaged, or not the type its name says") from None
+    elif ext == ".rtf":
+        parts = legacy.rtf(path)
+    elif ext == ".xls":
+        parts = _sheets(legacy.xls(path))
     else:
         raise ValueError(f"unsupported file type {ext}")
     parts = [(l, nfc(t).replace("\x00", "")) for l, t in parts if t and t.strip()]
     if not parts:
-        raise ValueError("no readable text (scanned image?)")
+        raise ValueError("no text found in it")
     if foreign("".join(t for _, t in parts)):
         raise ValueError("not in English")
     return parts
@@ -244,6 +276,10 @@ def doc_date(name, text):
     return m[0].replace("_", "-").replace(".", "-") if m else ""
 
 
+def within(path, place):
+    return path == place or path.startswith(place.rstrip("/") + "/")
+
+
 # ---------- store ----------
 class Index:
     def __init__(self, engine, path=HOME / "index.db"):
@@ -262,6 +298,9 @@ class Index:
                 heading TEXT, label TEXT, text TEXT, vec BLOB);  -- vec: one or more float16 vectors
             CREATE INDEX IF NOT EXISTS chunk_doc ON chunks(doc);
             CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(body, tokenize="unicode61 tokenchars '_'");""")
+        with self.db:  # files an earlier version could not read: try them again
+            for (doc,) in self.db.execute("SELECT id FROM docs WHERE error LIKE 'old .% format%' OR error LIKE 'no readable text%'").fetchall():
+                self._drop(doc)
         self._load()
 
     def _q(self, sql, args=()):
@@ -277,7 +316,28 @@ class Index:
                 v = np.frombuffer(vec, np.float16).reshape(-1, DIM)  # row by row: never two copies of the whole index in memory
                 end = at + len(v)
                 ids[at:end], vecs[at:end], dates[at:end], at = cid, v, date or "", end
+        self.scope = None  # see only()
         self.matrix = ids, vecs, dates  # swapped in one step: a search never sees a half-updated pair
+
+    def only(self, paths):
+        """This index seen through a smaller window: nothing but these folders and files is searched, listed or read."""
+        known = [d["path"] for d in self.docs() if not d["error"]]
+        for p in paths:
+            if not any(within(d, p) for d in known):  # never quietly search more, or less, than was asked
+                raise ValueError(f"'{nfc(Path(p).name)}' is no longer among your documents. Choose where to look again.")
+        view = copy.copy(self)
+
+        def narrow():
+            ids, vecs, dates = self.matrix
+            view.scope = json.dumps([i for i, p in self._q("SELECT c.id, d.path FROM chunks c JOIN docs d ON d.id=c.doc") if any(within(p, x) for x in paths)])
+            mine = np.isin(ids, json.loads(view.scope))
+            view.matrix = ids[mine], vecs[mine], dates[mine]
+        # ids are used again after a file is dropped, so what an id now stands for is checked every time
+        view._get = lambda ids: [h for h in self._get(ids) if any(within(h["path"], x) for x in paths)]
+        view.docs = lambda: [d for d in self.docs() if any(within(d["path"], x) for x in paths)]
+        view.sync = lambda *a: (self.sync(*a), narrow())  # files are read into the real index
+        narrow()
+        return view
 
     # folders are the permission boundary: nothing outside them is ever read or changed
     def folders(self):
@@ -417,8 +477,9 @@ class Index:
         ids = ids[dates > after] if after else ids
         dense = list(dict.fromkeys(ids[:60].tolist()))[:DENSE]
         words = list(dict.fromkeys(terms(query)))[:40]
-        sparse = [r[0] for r in self._q("SELECT rowid FROM fts WHERE fts MATCH ? ORDER BY bm25(fts) LIMIT ?",
-                                        (" OR ".join(f'"{w}"' for w in words), 3))] if words and not after else []
+        inside, scope = (" AND rowid IN (SELECT value FROM json_each(?))", [self.scope]) if self.scope else ("", [])
+        sparse = [r[0] for r in self._q(f"SELECT rowid FROM fts WHERE fts MATCH ?{inside} ORDER BY bm25(fts) LIMIT ?",
+                                        (" OR ".join(f'"{w}"' for w in words), *scope, 3))] if words and not after else []
         # Union rather than rank fusion: the reranker decides, so one weak list cannot bury the right passage.
         hits = self._get(list(dict.fromkeys(dense + sparse)))
         if len(hits) > 1:

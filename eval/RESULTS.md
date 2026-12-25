@@ -36,6 +36,30 @@ The heldout set (120 questions, 10 documents, 20 tasks) was run **once** on froz
 - **Fixed after the run, not re-measured:** the arithmetic check read "5-day" as "5 minus", so it flagged correct sums and made the model redo them (`equations` in `assistant.py`). The figures above are from before this fix.
 - **Also after the run** the page changed (`ui.html`): the source panel closes when a new request is sent, a corrected waiting time, plainer wording for unreadable files, and a notice when a draft still holds a blank such as `[Your Name]`, which the judge found in 3 of 10 documents and 4 task emails.
 
+## Changes of 25 December 2026 (development set only)
+
+The 18 development documents, before and after. No heldout figure above covers this version.
+
+| | Before | After |
+|---|---|---|
+| Required items | 137/140 | 137/140 |
+| Sentences that put a past date in the future, found by code | 8 | 3 |
+| Citations | 254 | 254 |
+| Median time per document | 19.8 s | 22.2 s |
+
+- The count of past dates uses the same check that drives the correction, so it is optimistic. The three left are listed under the document as points to check.
+- **Tried and dropped:** asking the model to review its whole draft. It mostly listed facts already there, doubled the time and found nothing the code had not.
+- **Ask:** 13 development questions gave the same answers and citations as before, word for word. The median first token was 1.59 s before and 1.71 s after, one run each.
+- **Tried and dropped:** letting the model think before writing. Required items rose to 139/140, but two blind AI judges preferred the plain version (10 to 7 and 12 to 5, one tie each) with fewer factual errors, in half the time.
+
+### Scans, old files, scope, history, revision, template
+
+- **Unchanged without them:** 13 development questions and all 18 development documents came out word for word as before. Median first token 1.57 s.
+- **Old files:** 9 corpus documents saved as `.doc` and `.rtf` read back with every word and every table row. `.xls` and `.ppt` were checked on a handful of samples only.
+- **Scans, simulated** (150 dpi, noise, slight slant) of 7 corpus PDFs: four had every figure right. Of about 285 figures in the other three, all set in tight monospaced lines, 7 were missing and 9 misread, for example 74.000.000 for 74,000,000 (some of these are now corrected). About 0.8 s a page. No real scanner output was tested.
+- **Revision:** six requests on each of six documents not used to fix it: 35 of 36 made a change; one was refused because the reply changed nothing. Whether each change was the right one was read by eye only for shortening and tables. On the first six documents, "the second paragraph" was often taken for block 2, so code now does the counting.
+- **"Half as long" gives about 70%.** The model does not count words.
+
 ## Large folders
 
 5,000 small files (54,135 passages) with a stand-in for the models: search 86 ms, unchanged folder checked in 0.3 s, peak memory 2.5 GB on top of the models.
