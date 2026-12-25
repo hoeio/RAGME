@@ -3,6 +3,10 @@
 An on-device assistant for macOS. It searches your documents, answers in English with the passage
 each claim rests on, writes English Word documents, and carries out file tasks. Nothing leaves the Mac.
 
+![A revised document with its changes marked in blue, and the Sources panel showing the exact quote behind a citation](docs/design/built/write.png)
+
+Current version: **1.0.1**. [What changed in each version](#versions)
+
 ## Install
 
 Open **Terminal**, paste this line and press Return:
@@ -12,7 +16,7 @@ curl -fsSL https://github.com/hoeio/RAGME/releases/latest/download/install.sh | 
 ```
 
 It downloads about 5.6 GB once, then opens RAGME. Choose the folder it may read, and ask.
-Later, open **RAGME** from Spotlight. Run the same line again to update.
+Later, open **RAGME** from Spotlight. To update, quit RAGME and run the same line again: your folders, index and models stay.
 
 Needs a Mac with Apple Silicon (M1 or newer), macOS 14 or newer and 8 GB of free disk space. Built and measured on an M4 Pro with 24 GB (macOS 15.3); other Macs are untested.
 
@@ -41,6 +45,8 @@ While RAGME works, the Sources panel shows it: a map of the documents each searc
 Then every citation gets its exact quote and the grounds that decided it, such as "Passage contains 12 May" or "Closest in meaning". These come from the code that matches sentences to passages, not from the model.
 Click a citation number, a document on the map or a card to light up all three. Edited files are picked up when you return to the window.
 
+**How long it takes** on an M4 Pro, in 28 requests: a quick answer 2 to 3 seconds, an answer that takes a second look 12 to 21, a document 12 to 27, a task 10 to 32. The text starts to appear earlier. If you pause while typing the first question of a conversation, its answer starts almost at once.
+
 ## What is enforced by code, not by asking the model
 
 - **No network.** `sandbox.sb` makes macOS refuse every outside connection, including DNS, for the app and the AI engines. The engines have no TCP port.
@@ -49,6 +55,50 @@ Click a citation number, a document on the map or a card to light up all three. 
 - **No invented facts in files.** Dates, amounts and addresses that appear in neither your request nor the documents are rejected; figures still unexplained after two tries are flagged. Blanks such as `[Your Name]` are pointed out under the file.
 - **No false "done".** If a step failed, the app says so even when the model claims success.
 - **Only your folders.** Paths outside them, links and `..` are refused.
+
+## Versions
+
+### 1.0.1 (26 December 2026)
+
+**New**
+- **Evidence you can see.** The Sources panel maps the documents each search finds and shows the pages being read, then the exact quote behind every citation and why it was chosen. Before, a click on a number showed the passage only.
+- **Revise a document** in place, with changes marked, an Undo for each, and a new file for every version.
+- **Scanned PDFs and old Office files** (`.doc .xls .ppt .rtf`), which 1.0.0 listed as unreadable.
+- **Where to look:** limit a request to chosen folders or documents.
+- **History** of finished requests, kept on this Mac until you delete it.
+- **Word template:** documents in your company's own `.docx` or `.dotx`.
+- **A new, minimal design,** with mint for evidence and blue for edits.
+
+**Better**
+- **Faster, with the same wording.** Median time per request: questions -21%, documents -18%, tasks -25%, against the version just before the speed work. A small draft model guesses the next words and the chat model checks them, the first question is read while you type, and repeated work is done once.
+- **Documents:** wrong sums and past dates written as still to come are corrected, and the quoted passages are listed at the end. In 18 development documents, sentences that put a past date in the future fell from 8 to 3.
+
+**Safer**
+- Damaged or hostile old Office files cannot make RAGME work or grow without limit.
+- A Word template that would fetch something from outside is refused.
+
+**Not measured again:** the quality scores below. They belong to 1.0.0.
+
+### 1.0.0 (24 December 2026)
+
+The first release.
+- **Ask, Write and Do:** cited answers, Word documents with citations, and file tasks.
+- **Runs entirely on the Mac,** with every outside connection refused by macOS itself.
+- **Moving and deleting wait for your click,** and there is no way to send anything.
+- **Reads** `.md .txt .eml .html .csv .tsv .docx .xlsx .pptx .pdf .odt`.
+- **Installs with one line,** with every engine and model file checksummed.
+
+Measured once on questions, documents and tasks kept apart from development:
+
+| | 1.0.0 |
+|---|---|
+| Comprehension | 95.6% |
+| Citations that point to the right passage, answers | 95.2% and 96.2% (two AI judges) |
+| Says so when the documents hold no answer | 30 of 30 |
+| Tasks done | 20 of 20 |
+| First text, answered questions | 1.69 s (median) |
+
+The sample is small and the documents are made up, so expect less from messy real files. All figures and their limits are in [eval/RESULTS.md](eval/RESULTS.md).
 
 ## Measure
 
