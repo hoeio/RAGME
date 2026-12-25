@@ -915,6 +915,20 @@ def template():
     return next(iter(sorted(TEMPLATE.glob("*.docx"))), None)
 
 
+def _offline(rels):
+    """A template's links without the one to its own template. Word opens such targets by itself, so anything else outside the file is refused; a link to click may stay."""
+    from docx.oxml import parse_xml
+    from lxml import etree
+    root = parse_xml(rels)
+    for r in [r for r in root if (r.get("TargetMode") or "").lower() == "external"]:
+        kind = (r.get("Type") or "").rpartition("/")[2]
+        if kind == "attachedTemplate":
+            root.remove(r)
+        elif kind != "hyperlink":
+            raise ValueError("This Word file loads a picture or another part from outside itself. Put it inside the file in Word, save, and choose it again.")
+    return etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+
+
 def set_template(path):
     """Keep a copy of a Word file to write documents in. None: back to the plain style."""
     if not path:
@@ -933,10 +947,16 @@ def set_template(path):
                 raise ValueError("This file contains macros or is too large. Save it as a plain .docx and choose that.")
             for i in z.infolist():
                 data = z.read(i)
+                if i.filename.lower().endswith(".rels"):
+                    data = _offline(data)
+                if i.filename.lower() == "word/settings.xml":  # where the file names the template it was made from
+                    data = re.sub(rb"<w:attachedTemplate\b[^>]*/>", b"", data)
                 if i.filename == "[Content_Types].xml":  # a .dotx differs from a .docx in this one word
+                    if re.search(rb"macroenabled|vbaproject", data, re.I):
+                        raise ValueError("This file contains macros. Save it as a plain .docx and choose that.")
                     data = data.replace(b"wordprocessingml.template.main+xml", b"wordprocessingml.document.main+xml")
                 new.writestr(i.filename, data)
-    except (zipfile.BadZipFile, RuntimeError, NotImplementedError):
+    except (zipfile.BadZipFile, RuntimeError, NotImplementedError, SyntaxError):  # lxml's parse errors are SyntaxErrors
         raise ValueError("This Word file is damaged or locked with a password.")
     TEMPLATE.mkdir(parents=True, exist_ok=True)
     trial, result = TEMPLATE / "new.tmp", TEMPLATE / "result.tmp"

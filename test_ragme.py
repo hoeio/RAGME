@@ -1,5 +1,5 @@
 """Fast checks without models: ./ragme.sh test_ragme.py   (run through the sandbox so the network check is real)"""
-import json, os, socket, tempfile
+import json, os, socket, struct, tempfile, zipfile
 from pathlib import Path
 T = Path(tempfile.mkdtemp()).resolve()
 os.environ.update(RAGME_OUT=str(T / "out"), RAGME_TRASH=str(T / "trash"), RAGME_TODAY="2026-12-23")
@@ -371,6 +371,14 @@ def test_old_office_files():
     font = bytes.fromhex("4f4a0300514a0300"); b = (old / "vendors.doc").read_bytes(); assert font in b
     (T / "del.doc").write_bytes(b.replace(font, bytes.fromhex("0008010108010000"), 1)); text = I.parse(T / "del.doc")[0][1]  # one stretch now marked "deleted in review"
     assert "Kestrel" in text and len(text) < len(I.parse(old / "vendors.doc")[0][1]) - 5, text
+    # small files that claim to be huge: refused, or read without the repeated work
+    page = bytearray(512); page[511] = 1; page[0:8] = struct.pack("<II", 0, 9); page[8] = 100; page[200] = 3; page[201:204] = struct.pack("<HB", 0x0800, 1)
+    n = 200_000; table = bytes(4 * (n + 1)) + struct.pack("<I", 1) * n; b = bytearray(1024); b[512:] = page; struct.pack_into("<II", b, 0xFA, 0, len(table))
+    assert legacy._runs(bytes(b), table, 0xFA, 1, 0x0800) == ([0], [9])
+    limit, legacy.MAX_CELLS = legacy.MAX_CELLS, 3
+    try: I.parse(old / "prices.xls"); assert False
+    except ValueError as e: assert "unreasonable" in str(e)
+    finally: legacy.MAX_CELLS = limit
     # a file an older version refused is read now, without the user touching it
     d, ix = setup("retry"); (d / "p.xls").write_bytes((old / "prices.xls").read_bytes()); ix.sync()
     ix.db.execute("UPDATE docs SET error='old .xls format: save it as .docx' WHERE path LIKE '%p.xls'"); ix.db.commit()
@@ -516,6 +524,12 @@ def test_word_template():
     for bad in ("Cell.docx", "Words.docx", "no.docx", "m.docm"):
         try: A.set_template(T / bad); assert False, bad
         except ValueError: assert A.template().name == "Slot.docx" and len(list(A.TEMPLATE.iterdir())) == 1  # the good one stays
+    # nothing in a template may make Word reach outside: its own template's address goes, other outside parts are refused
+    for kind, ok in (("attachedTemplate", True), ("hyperlink", True), ("image", False)):
+        t = Document(); t.part.relate_to("http://example.invalid/x", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/" + kind, is_external=True); t.save(T / "Out.docx")
+        try: A.set_template(T / "Out.docx"); assert ok, kind
+        except ValueError: assert not ok, kind
+        with zipfile.ZipFile(A.template()) as z: assert (b"example.invalid" in z.read("word/_rels/document.xml.rels")) == (kind != "attachedTemplate"), kind
     A.template().write_text("broken"); p = A.save("p.docx", md); assert "without template" in p.name and Document(p).paragraphs[0].text == "Plan"
     A.set_template(None); assert A.template() is None
 

@@ -5,6 +5,8 @@ from pathlib import Path
 import numpy as np
 
 LOCKED = "locked with a password"
+DAMAGED = "damaged, or not the type its name says"
+MAX_CELLS, MAX_TEXT = 5_000_000, 60_000_000  # a small file can claim far more than any real workbook holds
 PDFIUM = threading.Lock()  # pdfium crashes the whole app when two threads are in it
 u16 = lambda b, i: struct.unpack_from("<H", b, i)[0]
 u32 = lambda b, i: struct.unpack_from("<I", b, i)[0]
@@ -13,7 +15,7 @@ u32 = lambda b, i: struct.unpack_from("<I", b, i)[0]
 def _ole(path):
     import olefile
     if not olefile.isOleFile(path):
-        raise ValueError("damaged, or not the type its name says")
+        raise ValueError(DAMAGED)
     return olefile.OleFileIO(path)
 
 
@@ -21,7 +23,7 @@ def _ole(path):
 def doc(path):
     with _ole(path) as f:
         if not f.exists("WordDocument"):
-            raise ValueError("damaged, or not the type its name says")
+            raise ValueError(DAMAGED)
         b = f.openstream("WordDocument").read()
         flags = u16(b, 0x0A)
         if flags & 0x0100:
@@ -34,7 +36,7 @@ def doc(path):
     while at < end and table[at] == 1:  # formatting changes, not text
         at += 3 + u16(table, at + 1)
     if at >= end or table[at] != 2:
-        raise ValueError("damaged, or not the type its name says")
+        raise ValueError(DAMAGED)
     n = (u32(table, at + 1) - 4) // 12
     at += 5
     marks = [_runs(b, table, *where) for where in ((0xFA, 1, 0x0800), (0x102, 13, 0x2416), (0x102, 13, 0x2417))]  # deleted in review, in a table, a row's end
@@ -47,7 +49,7 @@ def doc(path):
         raw = b[start:start + wide * chars] if chars > 0 else b""
         read += len(raw)
         if read > len(b):  # pieces that overlap could grow without end
-            raise ValueError("damaged, or not the type its name says")
+            raise ValueError(DAMAGED)
         piece = list(raw.decode("cp1252", "replace")) if wide == 1 else [chr(c) for c in struct.unpack(f"<{len(raw) // 2}H", raw[:len(raw) // 2 * 2])]
         flag = bytearray(len(piece))
         for (starts, ends), act in zip(marks, "dtr"):
@@ -75,11 +77,14 @@ def doc(path):
 def _runs(b, table, at, step, wanted):
     """Where in the file a yes/no property is on: (starts, ends), in order. at: which index of 512-byte pages; step: 13 for paragraphs, 1 for letters."""
     at, size = u32(b, at), u32(b, at + 4)
-    n, found = max(0, size - 4) // 8, []
+    n, found, seen = max(0, size - 4) // 8, [], set()
     for i in range(n):
         page = b[(p := (u32(table, at + 4 * (n + 1) + 4 * i) & 0x3FFFFF) * 512):p + 512]
         if len(page) < 512:
             break
+        if p in seen:
+            continue
+        seen.add(p)
         for k in range(min(page[511], 504 // (4 + step))):
             o = page[4 * (page[511] + 1) + step * k] * 2
             if not o:
@@ -94,8 +99,13 @@ def _runs(b, table, at, step, wanted):
                 if op == wanted and page[a + 2] == 1:
                     found.append((u32(page, 4 * k), u32(page, 4 * k + 4)))
                 a += 2 + (1 + u16(page, a + 2) if op == 0xD608 else 1 + page[a + 2] if kind == 6 else (1, 1, 2, 4, 2, 2, 0, 3)[kind])
-    found = sorted(set(found))
-    return [f[0] for f in found], [f[1] for f in found]
+    starts, ends = [], []
+    for a, z in sorted(found):  # joined where they overlap, so that no letter is marked over and over
+        if ends and a <= ends[-1]:
+            ends[-1] = max(ends[-1], z)
+        elif z > a:
+            starts.append(a); ends.append(z)
+    return starts, ends
 
 
 def _row(cells):
@@ -106,10 +116,19 @@ def _row(cells):
 def ppt(path):
     with _ole(path) as f:
         if not f.exists("PowerPoint Document") or not f.exists("Current User"):
-            raise ValueError("damaged, or not the type its name says")
+            raise ValueError(DAMAGED)
         b, user = f.openstream("PowerPoint Document").read(), f.openstream("Current User").read()
         if u32(user, 12) == 0xF3D1C4DF or f.exists("EncryptedSummary"):
             raise ValueError(LOCKED)
+
+    left = 2 * len(b)
+
+    def spend(size):
+        """Records that point at the same bytes again and again could grow without end."""
+        nonlocal left
+        left -= size
+        if left < 0:
+            raise ValueError(DAMAGED)
 
     def inside(at):
         """(type, instance, start, end) of each record in the container at this offset."""
@@ -136,6 +155,7 @@ def ppt(path):
         root = root or u32(b, edit + 8 + 16)
         at = u32(b, edit + 8 + 12)
         a, z = at + 8, at + 8 + u32(b, at + 4)
+        spend(min(z, len(b)) - at)
         while a + 4 <= z:
             first, count = u32(b, a) & 0xFFFFF, u32(b, a) >> 20
             for i in range(count):
@@ -147,7 +167,10 @@ def ppt(path):
         if kind == 0x0FF0 and which == 0:  # the list of slides, with the text of their title and body boxes
             for k, _, a, z in inside(at):
                 if k == 0x03F3:
-                    slides.append(texts(objects[u32(b, a + 8)]) if u32(b, a + 8) in objects else [])
+                    own = objects.get(u32(b, a + 8))
+                    if own is not None:
+                        spend(min(8 + u32(b, own + 4), len(b)))
+                    slides.append(texts(own) if own is not None else [])
                     outline.append([])
                 elif k in (0x0FA0, 0x0FA8) and slides:
                     outline[-1].append(b[a + 8:z].decode("utf-16-le" if k == 0x0FA0 else "latin-1", "replace"))
@@ -164,9 +187,9 @@ def xls(path):
     """[(sheet, rows)]"""
     import xlrd
     try:
-        book = xlrd.open_workbook(path, on_demand=True, logfile=open("/dev/null", "w"))
+        book = xlrd.open_workbook(path, on_demand=True, ragged_rows=True, logfile=open("/dev/null", "w"))
     except xlrd.XLRDError as e:
-        raise ValueError(LOCKED if "encrypted" in str(e).lower() else "damaged, or not the type its name says") from None
+        raise ValueError(LOCKED if "encrypted" in str(e).lower() else DAMAGED) from None
 
     def value(c):
         if c.ctype == xlrd.XL_CELL_DATE:
@@ -178,7 +201,18 @@ def xls(path):
         if c.ctype == xlrd.XL_CELL_NUMBER and c.value == int(c.value):
             return int(c.value)
         return {xlrd.XL_CELL_BOOLEAN: bool(c.value), xlrd.XL_CELL_ERROR: "#error"}.get(c.ctype, c.value)
-    return [(s.name, [[value(c) for c in s.row(r)] for r in range(s.nrows)]) for s in book.sheets()]
+    out, cells, size = [], 0, 0
+    for i in range(book.nsheets):
+        s, rows = book.sheet_by_index(i), []
+        for r in range(s.nrows):
+            rows.append([value(c) for c in s.row(r)])
+            cells += len(rows[-1])
+            size += sum(len(v) for v in rows[-1] if isinstance(v, str))
+            if cells > MAX_CELLS or size > MAX_TEXT:
+                raise ValueError("file expands to an unreasonable size")
+        out.append((s.name, rows))
+        book.unload_sheet(i)
+    return out
 
 
 # ---------- .rtf ----------
@@ -192,7 +226,7 @@ BREAK = {b"par": "\n\n", b"line": "\n", b"sect": "\n\n", b"page": "\n\n", b"tab"
 def rtf(path):
     b = Path(path).read_bytes()
     if not b.lstrip().startswith(b"{\\rtf"):
-        raise ValueError("damaged, or not the type its name says")
+        raise ValueError(DAMAGED)
     page = re.search(rb"\\ansicpg(\d+)", b[:2000])
     code, out, stack, hide, uc, skip, at = f"cp{int(page[1])}" if page else "cp1252", [], [], False, 1, 0, 0
     try:
