@@ -936,7 +936,8 @@ def _fetches(part):
             said.append("")
         elif kind == "end" and said:
             names.append(said.pop())
-    return any((re.match(r"\s*(=|[^\s\\]*)", n)[1].upper() or "=") not in FIELDS for n in names + said)
+    whole = "".join("".join(e.itertext()) for e in root.iter(W + "instrText"))  # however the fields are nested
+    return bool(re.search("INCLUDEPICTURE|INCLUDETEXT|DDEAUTO", whole, re.I)) or any(re.match(r"\s*(=|[^\s\\]*)", n)[1].upper() not in FIELDS for n in names + said)
 
 
 def _offline(rels):
@@ -944,6 +945,8 @@ def _offline(rels):
     from docx.oxml import parse_xml
     from lxml import etree
     root = parse_xml(rels)
+    if etree.QName(root).localname != "Relationships":
+        raise ValueError(OUTSIDE)
     for r in list(root):
         kind, out = (r.get("Type") or "").rpartition("/")[2], (r.get("TargetMode") or "").lower() == "external"
         if out and kind == "attachedTemplate":
@@ -971,14 +974,16 @@ def set_template(path):
                 raise ValueError("This file contains macros or is too large. Save it as a plain .docx and choose that.")
             for i in z.infolist():
                 data = z.read(i)
-                if i.filename.lower().endswith(".rels"):
+                if i.is_dir():
+                    continue
+                if re.search(r"(?:^|/)_rels/[^/]*\.rels$", i.filename, re.I):
                     data = _offline(data)
                 else:
                     try:  # by content, not by name: any name can be declared to be a page header
                         if _fetches(data):
                             raise ValueError(OUTSIDE)
                     except SyntaxError:  # a picture or a font
-                        if i.filename.lower().endswith(".xml"):
+                        if not re.search(r"\.(?:png|jpe?g|gif|bmp|tiff?|emf|wmf|wdp|odttf|ttf|fntdata|bin)$", i.filename, re.I):
                             raise
                 if i.filename.lower() == "word/settings.xml":  # where the file names the template it was made from
                     data = re.sub(rb"<w:attachedTemplate\b[^>]*/>", b"", data)
