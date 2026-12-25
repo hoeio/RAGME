@@ -201,8 +201,15 @@ def xls(path):
         if c.ctype == xlrd.XL_CELL_NUMBER and c.value == int(c.value):
             return int(c.value)
         return {xlrd.XL_CELL_BOOLEAN: bool(c.value), xlrd.XL_CELL_ERROR: "#error"}.get(c.ctype, c.value)
-    if len(set(book._sh_abs_posn)) < book.nsheets:  # many sheets that are all the same bytes
-        raise ValueError(DAMAGED)
+    left = 2 * len(book.mem)
+    for at in book._sh_abs_posn:  # sheets that share their bytes would be read again and again: measure each from its start to its end
+        deep = None
+        while deep != 0 and at + 4 <= len(book.mem):
+            code, size = struct.unpack("<HH", book.mem[at:at + 4])
+            deep = (deep or 0) + (code in (0x009, 0x209, 0x409, 0x809)) - (code == 0x00A)
+            at, left = at + 4 + size, left - 4 - size
+            if left < 0:
+                raise ValueError(DAMAGED)
     out, cells, size = [], 0, 0
     for i in range(book.nsheets):
         s, rows = book.sheet_by_index(i), []

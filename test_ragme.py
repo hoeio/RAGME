@@ -532,7 +532,7 @@ def test_word_template():
         with zipfile.ZipFile(A.template()) as z: assert (b"example.invalid" in z.read("word/_rels/document.xml.rels")) == (kind != "attachedTemplate"), kind
     from docx.oxml import parse_xml
     field = lambda *runs: parse_xml(f'<w:r xmlns:w="{A.W[1:-1]}"><w:fldChar w:fldCharType="begin"/>' + "".join(f"<w:instrText>{r}</w:instrText>" for r in runs) + '<w:fldChar w:fldCharType="end"/></w:r>')
-    for runs, ok in ((("PAGE",), True), (("HYPERLINK x",), True), (("INCLUDE", "PICTURE x"), False), (("DDEAUTO x",), False)):
+    for runs, ok in ((("PAGE",), True), (("HYPERLINK x",), True), (("INCLUDE", "PICTURE x"), False), (("DDEAUTO x",), False), (("INCLUDE<!-- -->PICTURE x",), False), (("= 1 + 2",), True)):
         t = Document(); par = t.sections[0].header.paragraphs[0]._p; par.append(field("PAGE")); par.append(field(*runs)); t.save(T / "Field.docx")
         try: A.set_template(T / "Field.docx"); assert ok, runs
         except ValueError: assert not ok, runs

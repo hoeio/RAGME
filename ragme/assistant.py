@@ -916,14 +916,27 @@ def template():
 
 
 OUTSIDE = "This Word file loads a picture or another part from outside itself. Put it inside the file in Word, save, and choose it again."
-FETCHES = re.compile(r"\b(?:INCLUDEPICTURE|INCLUDETEXT|INCLUDE|IMPORT|LINK|DDE|DDEAUTO|DATABASE|RD)\b", re.I)
+FIELDS = set("""PAGE NUMPAGES SECTION SECTIONPAGES DATE TIME CREATEDATE SAVEDATE PRINTDATE EDITTIME AUTHOR LASTSAVEDBY TITLE SUBJECT KEYWORDS COMMENTS COMPANY
+    FILENAME FILESIZE REVNUM NUMWORDS NUMCHARS DOCPROPERTY DOCVARIABLE INFO TEMPLATE USERNAME USERINITIALS USERADDRESS STYLEREF REF PAGEREF NOTEREF HYPERLINK TOC TC TOA TA
+    INDEX XE SEQ LISTNUM IF QUOTE SYMBOL EQ ADVANCE MERGEFIELD FORMTEXT FORMCHECKBOX FORMDROPDOWN = """.split())  # none of these makes Word open another file
 
 
 def _fetches(part):
-    """Whether a field in this part, such as INCLUDEPICTURE, makes Word fetch something. Word may cut its name into several runs."""
-    from docx.oxml import parse_xml
-    said = "".join((e.text or "") if e.tag == W + "instrText" else f"\n{e.get(W + 'instr') or ''}\n" for e in parse_xml(part).iter(W + "instrText", W + "fldSimple", W + "fldChar"))
-    return bool(FETCHES.search(said))
+    """Whether this part holds a field that is not known to stay inside the file, such as INCLUDEPICTURE."""
+    from lxml import etree
+    root, said, names = etree.fromstring(part, etree.XMLParser(resolve_entities=False, no_network=True, remove_comments=True, remove_pis=True)), [], []
+    for e in root.iter(W + "instrText", W + "fldSimple", W + "fldChar"):
+        kind = e.get(W + "fldCharType")
+        if e.tag == W + "fldSimple":
+            names.append(e.get(W + "instr") or "")
+        elif e.tag == W + "instrText":  # Word may cut a field's name into several runs
+            said = said or [""]
+            said[-1] += "".join(e.itertext())
+        elif kind == "begin":
+            said.append("")
+        elif kind == "end" and said:
+            names.append(said.pop())
+    return any((re.match(r"\s*(=|[^\s\\]*)", n)[1].upper() or "=") not in FIELDS for n in names + said)
 
 
 def _offline(rels):
@@ -960,8 +973,13 @@ def set_template(path):
                 data = z.read(i)
                 if i.filename.lower().endswith(".rels"):
                     data = _offline(data)
-                elif i.filename.lower().endswith(".xml") and _fetches(data):
-                    raise ValueError(OUTSIDE)
+                else:
+                    try:  # by content, not by name: any name can be declared to be a page header
+                        if _fetches(data):
+                            raise ValueError(OUTSIDE)
+                    except SyntaxError:  # a picture or a font
+                        if i.filename.lower().endswith(".xml"):
+                            raise
                 if i.filename.lower() == "word/settings.xml":  # where the file names the template it was made from
                     data = re.sub(rb"<w:attachedTemplate\b[^>]*/>", b"", data)
                 if i.filename == "[Content_Types].xml":  # a .dotx differs from a .docx in this one word
