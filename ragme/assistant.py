@@ -925,26 +925,30 @@ def _fetches(part):
     """Whether this part holds a field that is not known to stay inside the file, such as INCLUDEPICTURE."""
     from lxml import etree
     root = etree.fromstring(part, etree.XMLParser(resolve_entities=False, no_network=True, remove_comments=True, remove_pis=True))
-    return any(_odd_field(root, skip) for skip in ("Fallback", "Choice"))  # Word reads one of the two, depending on its version
+    # Word shows one branch of each AlternateContent. Each must hold whole fields only, so no choice of branches can add up to another field.
+    return any(_odd_field(e) for e in [root, *root.iter("{*}Choice", "{*}Fallback")])
 
 
-def _odd_field(root, skip):
-    root, said, names = copy.deepcopy(root), [], []
-    for e in [e for e in root.iter("{*}" + skip) if e.getparent() is not None]:
-        e.getparent().remove(e)
-    for e in root.iter(W + "instrText", W + "fldSimple", W + "fldChar"):
+def _odd_field(piece):
+    piece, said, names = copy.deepcopy(piece), [], []
+    for e in list(piece.iter("{*}AlternateContent")):
+        if e.getparent() is not None:
+            e.getparent().remove(e)
+    for e in piece.iter(W + "instrText", W + "fldSimple", W + "fldChar"):
         kind = e.get(W + "fldCharType")
         if e.tag == W + "fldSimple":
             names.append(e.get(W + "instr") or "")
-        elif e.tag == W + "instrText":  # Word may cut a field's name into several runs
-            said = said or [""]
-            said[-1] += "".join(e.itertext())
         elif kind == "begin":
             said.append("")
-        elif kind == "end" and said:
-            names.append(said.pop())
-    whole = "".join("".join(e.itertext()) for e in root.iter(W + "instrText"))  # however the fields are nested
-    return bool(re.search("INCLUDEPICTURE|INCLUDETEXT|DDEAUTO", whole, re.I)) or any(re.match(r"\s*(=|[^\s\\]*)", n)[1].upper() not in FIELDS for n in names + said)
+        elif e.tag == W + "instrText" or kind == "end":
+            if not said:
+                return True
+            if kind == "end":
+                names.append(said.pop())
+            else:  # Word may cut a field's name into several runs
+                said[-1] += "".join(e.itertext())
+    whole = "".join("".join(e.itertext()) for e in piece.iter(W + "instrText"))  # however the fields are nested
+    return bool(said or re.search("INCLUDEPICTURE|INCLUDETEXT|DDEAUTO", whole, re.I)) or any(re.match(r"\s*(=|[^\s\\]*)", n)[1].upper() not in FIELDS for n in names)
 
 
 def _offline(rels):

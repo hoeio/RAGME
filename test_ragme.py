@@ -536,6 +536,10 @@ def test_word_template():
         t = Document(); par = t.sections[0].header.paragraphs[0]._p; par.append(field("PAGE")); par.append(field(*runs)); t.save(T / "Field.docx")
         try: A.set_template(T / "Field.docx"); assert ok, runs
         except ValueError: assert not ok, runs
+    # a field put together from different branches of what Word shows
+    alt = lambda a, b: f'<mc:AlternateContent xmlns:mc="m"><mc:Choice><w:instrText>{a}</w:instrText></mc:Choice><mc:Fallback><w:instrText>{b}</w:instrText></mc:Fallback></mc:AlternateContent>'
+    part = lambda x: f'<w:hdr xmlns:w="{A.W[1:-1]}"><w:fldChar w:fldCharType="begin"/>{x}<w:fldChar w:fldCharType="end"/></w:hdr>'.encode()
+    assert A._fetches(part(alt("PAGE ", "LI") + alt("NK", " "))) and not A._fetches(part("<w:instrText>PAGE</w:instrText>"))
     A.template().write_text("broken"); p = A.save("p.docx", md); assert "without template" in p.name and Document(p).paragraphs[0].text == "Plan"
     A.set_template(None); assert A.template() is None
 
