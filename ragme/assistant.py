@@ -931,22 +931,22 @@ def _fetches(part):
 
 def _odd_field(piece):
     piece, said, names = copy.deepcopy(piece), [], []
-    for e in list(piece.iter("{*}AlternateContent")):
-        if e.getparent() is not None:
+    for e in list(piece.iter("{*}Choice", "{*}Fallback")):  # each is judged by itself
+        if e is not piece and e.getparent() is not None:
             e.getparent().remove(e)
     for e in piece.iter(W + "instrText", W + "fldSimple", W + "fldChar"):
         kind = e.get(W + "fldCharType")
         if e.tag == W + "fldSimple":
             names.append(e.get(W + "instr") or "")
-        elif kind == "begin":
+        elif e.tag == W + "fldChar" and kind == "begin":
             said.append("")
         elif e.tag == W + "instrText" or kind == "end":
             if not said:
                 return True
-            if kind == "end":
-                names.append(said.pop())
-            else:  # Word may cut a field's name into several runs
+            if e.tag == W + "instrText":  # Word may cut a field's name into several runs
                 said[-1] += "".join(e.itertext())
+            else:
+                names.append(said.pop())
     whole = "".join("".join(e.itertext()) for e in piece.iter(W + "instrText"))  # however the fields are nested
     return bool(said or re.search("INCLUDEPICTURE|INCLUDETEXT|DDEAUTO", whole, re.I)) or any(re.match(r"\s*(=|[^\s\\]*)", n)[1].upper() not in FIELDS for n in names)
 
