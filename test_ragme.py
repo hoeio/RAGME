@@ -1,5 +1,5 @@
 """Fast checks without models: ./ragme.sh test_ragme.py   (run through the sandbox so the network check is real)"""
-import json, os, socket, struct, tempfile, zipfile
+import json, os, re, socket, struct, tempfile, zipfile
 from pathlib import Path
 T = Path(tempfile.mkdtemp()).resolve()
 os.environ.update(RAGME_OUT=str(T / "out"), RAGME_TRASH=str(T / "trash"), RAGME_TODAY="2026-12-23")
@@ -502,6 +502,14 @@ def test_undo():
         except ValueError: pass
     try: A.undo({"text": new, "sources": []}, [1]); assert False  # saved before changes were kept
     except ValueError: pass
+
+
+def test_readme_shows_this_version():
+    root = Path(__file__).parent; readme = (root / "README.md").read_text()
+    v = re.search(r'^version = "(.+)"', (root / "pyproject.toml").read_text(), re.M)[1]
+    film = f"docs/demo/ragme-{v}.gif"
+    assert f"Current version: **{v}**" in readme and f"\n### {v} (" in readme, "README: add this version"
+    assert film in readme.split("\n")[0] and (root / film).exists(), "run: node docs/demo/record.mjs"
 
 
 def test_nothing_is_worked_out_twice():

@@ -1,11 +1,11 @@
+![RAGME answering with its source, writing and revising a document, and asking before it moves a file](docs/demo/ragme-1.0.1.gif)
+
 # RAGME
 
 An on-device assistant for macOS. It searches your documents, answers in English with the passage
 each claim rests on, writes English Word documents, and carries out file tasks. Nothing leaves the Mac.
 
-![A revised document with its changes marked in blue, and the Sources panel showing the exact quote behind a citation](docs/design/built/write.png)
-
-Current version: **1.0.1**. [What changed in each version](#versions)
+Current version: **1.0.1**. [What changed in each version](#versions). The film shows the real app with made-up documents; waiting is shortened.
 
 ## Install
 
@@ -106,6 +106,8 @@ The sample is small and the documents are made up, so expect less from messy rea
 ./ragme.sh test_ragme.py              # safety checks, seconds, no models
 ./ragme.sh eval/run.py dev            # search, ask, write, do
 ```
+
+For a release: raise the version in `pyproject.toml` and `uv.lock`, add it to [Versions](#versions), then run `node docs/demo/record.mjs` to film the new version. The safety checks fail until all of it matches.
 
 Add one of `search ask write do` to run a part. `eval/heldout` is the final test: do not read it or tune on it. `.venv/bin/python eval/validate.py` checks the labels. See `eval/RESULTS.md`.
 
