@@ -924,7 +924,14 @@ FIELDS = set("""PAGE NUMPAGES SECTION SECTIONPAGES DATE TIME CREATEDATE SAVEDATE
 def _fetches(part):
     """Whether this part holds a field that is not known to stay inside the file, such as INCLUDEPICTURE."""
     from lxml import etree
-    root, said, names = etree.fromstring(part, etree.XMLParser(resolve_entities=False, no_network=True, remove_comments=True, remove_pis=True)), [], []
+    root = etree.fromstring(part, etree.XMLParser(resolve_entities=False, no_network=True, remove_comments=True, remove_pis=True))
+    return any(_odd_field(root, skip) for skip in ("Fallback", "Choice"))  # Word reads one of the two, depending on its version
+
+
+def _odd_field(root, skip):
+    root, said, names = copy.deepcopy(root), [], []
+    for e in [e for e in root.iter("{*}" + skip) if e.getparent() is not None]:
+        e.getparent().remove(e)
     for e in root.iter(W + "instrText", W + "fldSimple", W + "fldChar"):
         kind = e.get(W + "fldCharType")
         if e.tag == W + "fldSimple":
@@ -976,7 +983,9 @@ def set_template(path):
                 data = z.read(i)
                 if i.is_dir():
                     continue
-                if re.search(r"(?:^|/)_rels/[^/]*\.rels$", i.filename, re.I):
+                if re.search(r"[\\%]", i.filename):  # Word might read another name in it than this check does
+                    raise ValueError(OUTSIDE)
+                if i.filename.lower().endswith(".rels"):
                     data = _offline(data)
                 else:
                     try:  # by content, not by name: any name can be declared to be a page header
