@@ -12,7 +12,7 @@ main() {
   mkdir -p "$DIR" "$APP/Contents/MacOS"
   [ -f "$DIR/models/chat.gguf" ] || [ "$(df -Pk "$DIR" | awk 'NR==2 {print $4}')" -ge 8000000 ] || die "please free up 8 GB of disk space first."
 
-  echo "Installing RAGME. The first time downloads about 5.5 GB; if it stops, run the same command to continue."
+  echo "Installing RAGME. The first time downloads about 5.6 GB; if it stops, run the same command to continue."
   NEW="$(mktemp -d)"; trap 'rm -rf "$NEW"' EXIT
   curl -fsSL --retry 5 -o "$NEW/ragme.tar.gz" "${RAGME_PACKAGE:-https://github.com/hoeio/RAGME/releases/latest/download/ragme.tar.gz}"
   tar xzf "$NEW/ragme.tar.gz" -C "$NEW"

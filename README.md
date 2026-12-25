@@ -11,7 +11,7 @@ Open **Terminal**, paste this line and press Return:
 curl -fsSL https://github.com/hoeio/RAGME/releases/latest/download/install.sh | sh
 ```
 
-It downloads about 5.5 GB once, then opens RAGME. Choose the folder it may read, and ask.
+It downloads about 5.6 GB once, then opens RAGME. Choose the folder it may read, and ask.
 Later, open **RAGME** from Spotlight. Run the same line again to update.
 
 Needs a Mac with Apple Silicon (M1 or newer), macOS 14 or newer and 8 GB of free disk space. Built and measured on an M4 Pro with 24 GB (macOS 15.3); other Macs are untested.
