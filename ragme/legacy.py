@@ -130,23 +130,23 @@ def ppt(path):
         if left < 0:
             raise ValueError(DAMAGED)
 
-    def inside(at):
-        """(type, instance, start, end) of each record in the container at this offset."""
-        end, at = min(len(b), at + 8 + u32(b, at + 4)), at + 8
+    def inside(at, stop=len(b)):
+        """(type, instance, start, end) of each record in the container at this offset. stop: where the container around it ends."""
+        end, at = min(stop, at + 8 + u32(b, at + 4)), at + 8
         while at + 8 <= end:
             size = u32(b, at + 4)
             yield u16(b, at + 2), u16(b, at) >> 4, at, min(end, at + 8 + size)
             at += 8 + size
 
-    def texts(at):
+    def texts(at, stop=len(b)):
         out = []
-        for kind, _, a, z in inside(at):
+        for kind, _, a, z in inside(at, stop):
             if kind == 0x0FA0:
                 out.append(b[a + 8:z].decode("utf-16-le", "replace"))
             elif kind == 0x0FA8:
                 out.append(b[a + 8:z].decode("latin-1"))
             elif u16(b, a) & 0xF == 0xF:
-                out += texts(a)
+                out += texts(a, z)
         return out
 
     objects, edit, seen, root = {}, u32(user, 16), set(), None
@@ -201,12 +201,14 @@ def xls(path):
         if c.ctype == xlrd.XL_CELL_NUMBER and c.value == int(c.value):
             return int(c.value)
         return {xlrd.XL_CELL_BOOLEAN: bool(c.value), xlrd.XL_CELL_ERROR: "#error"}.get(c.ctype, c.value)
+    if len(set(book._sh_abs_posn)) < book.nsheets:  # many sheets that are all the same bytes
+        raise ValueError(DAMAGED)
     out, cells, size = [], 0, 0
     for i in range(book.nsheets):
         s, rows = book.sheet_by_index(i), []
         for r in range(s.nrows):
             rows.append([value(c) for c in s.row(r)])
-            cells += len(rows[-1])
+            cells += len(rows[-1]) + 1  # an empty row costs memory too
             size += sum(len(v) for v in rows[-1] if isinstance(v, str))
             if cells > MAX_CELLS or size > MAX_TEXT:
                 raise ValueError("file expands to an unreasonable size")

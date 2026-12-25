@@ -915,17 +915,28 @@ def template():
     return next(iter(sorted(TEMPLATE.glob("*.docx"))), None)
 
 
+OUTSIDE = "This Word file loads a picture or another part from outside itself. Put it inside the file in Word, save, and choose it again."
+FETCHES = re.compile(r"\b(?:INCLUDEPICTURE|INCLUDETEXT|INCLUDE|IMPORT|LINK|DDE|DDEAUTO|DATABASE|RD)\b", re.I)
+
+
+def _fetches(part):
+    """Whether a field in this part, such as INCLUDEPICTURE, makes Word fetch something. Word may cut its name into several runs."""
+    from docx.oxml import parse_xml
+    said = "".join((e.text or "") if e.tag == W + "instrText" else f"\n{e.get(W + 'instr') or ''}\n" for e in parse_xml(part).iter(W + "instrText", W + "fldSimple", W + "fldChar"))
+    return bool(FETCHES.search(said))
+
+
 def _offline(rels):
     """A template's links without the one to its own template. Word opens such targets by itself, so anything else outside the file is refused; a link to click may stay."""
     from docx.oxml import parse_xml
     from lxml import etree
     root = parse_xml(rels)
-    for r in [r for r in root if (r.get("TargetMode") or "").lower() == "external"]:
-        kind = (r.get("Type") or "").rpartition("/")[2]
-        if kind == "attachedTemplate":
+    for r in list(root):
+        kind, out = (r.get("Type") or "").rpartition("/")[2], (r.get("TargetMode") or "").lower() == "external"
+        if out and kind == "attachedTemplate":
             root.remove(r)
-        elif kind != "hyperlink":
-            raise ValueError("This Word file loads a picture or another part from outside itself. Put it inside the file in Word, save, and choose it again.")
+        elif out and kind != "hyperlink" or kind in ("aFChunk", "oleObject"):  # another file inside this one can name outside parts of its own
+            raise ValueError(OUTSIDE)
     return etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
 
 
@@ -949,6 +960,8 @@ def set_template(path):
                 data = z.read(i)
                 if i.filename.lower().endswith(".rels"):
                     data = _offline(data)
+                elif i.filename.lower().endswith(".xml") and _fetches(data):
+                    raise ValueError(OUTSIDE)
                 if i.filename.lower() == "word/settings.xml":  # where the file names the template it was made from
                     data = re.sub(rb"<w:attachedTemplate\b[^>]*/>", b"", data)
                 if i.filename == "[Content_Types].xml":  # a .dotx differs from a .docx in this one word
