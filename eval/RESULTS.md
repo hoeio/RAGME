@@ -60,6 +60,27 @@ The 18 development documents, before and after. No heldout figure above covers t
 - **Revision:** six requests on each of six documents not used to fix it: 35 of 36 made a change; one was refused because the reply changed nothing. Whether each change was the right one was read by eye only for shortening and tables. On the first six documents, "the second paragraph" was often taken for block 2, so code now does the counting.
 - **"Half as long" gives about 70%.** The model does not count words.
 
+### Speed, measured 26 December 2026
+
+The version before and the version after ran side by side; each request went to both, taking turns at going first. M4 Pro, no other heavy job seen in checks every 5 seconds. 28 development requests that had not been used to choose the settings.
+
+| | Before | After | Change per request, median (range) |
+|---|---|---|---|
+| 12 questions, total | 199 s | 156 s | -21% (-5 to -25%) |
+| 8 documents, total | 162 s | 131 s | -18% (-14 to -29%) |
+| 8 tasks, up to the first approval, total | 243 s | 184 s | -25% (-16 to -30%) |
+| First token, question sent at once, median | 1.33 s | 1.34 s | none |
+
+The wording was the same in 28 of 28. One citation moved to an overlapping passage of the same file that holds the same sentence. In an earlier run of 21 other requests, one citation moved in the same way, to a file with the same sentence.
+
+- **A small draft model** (99 MB, made for Gemma 4 E4B) guesses three tokens and the chat model checks them in one pass. In a separate test of 13 requests, each run twice, it wrote exactly what the chat model writes alone. Without the file RAGME starts and works as before. Waking after idle takes about 0.5 s longer; memory while asleep is the same.
+- **Reading ahead.** A pause of 0.8 s, or a question mark, while typing the first question of a conversation starts the search and the reading. First token, 23 questions: median 1.79 s before, 0.04 s after when the reading had finished. A follow-up question gains nothing.
+- **Its cost:** a question changed after that pause and sent within about 0.9 s starts later, by 0.5 s at the median and 1.3 s at worst.
+- **Nothing is worked out twice.** In a profile, 24% of embeddings and 17% of passage scores were repeats; the last 8,192 are now kept in memory.
+- The reading-ahead figures and the profile were taken while another job was using the processor. The comparisons were still paired, but the seconds are too high.
+- **Tried and dropped:** copying runs of words from the sources before asking the draft model. It looked about 9% faster, but one of 26 runs gave a different document, without a sentence on cash flow, where the same request had matched before. Also dropped: larger batches for search and scoring, sampling on the GPU and a larger reading batch (no gain), an 8-bit cache (7% slower, other wording in 5 of 6), and another way of finding repeated words (5% slower).
+- **Not measured again:** the quality scores. The wording is the same, so they should hold, but no heldout figure above covers this version.
+
 ## Large folders
 
 5,000 small files (54,135 passages) with a stand-in for the models: search 86 ms, unchanged folder checked in 0.3 s, peak memory 2.5 GB on top of the models.

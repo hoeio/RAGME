@@ -1,6 +1,7 @@
 """Ask (cited answers), Write (documents), Do (tool-using tasks with enforced approval)."""
 import ast, calendar, copy, csv, datetime as dt, difflib, io, json, operator, os, re, threading, uuid, zipfile
 from email.message import EmailMessage
+from http.client import HTTPException
 from pathlib import Path
 import numpy as np
 from .engine import HOME
@@ -326,6 +327,37 @@ def source_list(hits, text=None):
 
 
 # ---------- Ask ----------
+def first_look(index, query):
+    return budget(index.search(query, k=5, per_doc=3), 800)
+
+
+AHEAD, ahead = threading.Lock(), [None]
+
+
+def warm(engine, index, question, where=()):
+    """While the question is still being typed: find and read its closest passages, so that the answer can start at once."""
+    if engine.lock.locked() or not AHEAD.acquire(blocking=False):
+        return
+    try:
+        ahead[0], turn = (question, where), engine.turn
+        if (hits := first_look(index, question)) and turn == engine.turn:
+            for _ in engine.chat(_ask_messages(question, hits), 1, slot=0, early=turn):
+                pass
+    except (OSError, HTTPException):  # cut off by another question
+        pass
+    finally:
+        AHEAD.release()
+
+
+def begin(engine, question, where=()):
+    """The question is sent. If it is the one being read ahead, let that finish: it is the same work. Otherwise stop it."""
+    if ahead[0] == (question, where):
+        with AHEAD:
+            pass
+    else:
+        engine.hurry()
+
+
 def ask(engine, index, question, history=()):
     """Yields events: status, token, done."""
     query = question
@@ -333,7 +365,7 @@ def ask(engine, index, question, history=()):
         past = "\n".join(f"Q: {q}\nA: {a[:300]}" for q, a in history[-2:])
         query = engine.ask(f"{past}\nQ: {question}\n\nRewrite the last question so it can be understood alone, in its "
                            "original language. If it already can, repeat it. Output only the question.", 100) or question
-    hits = budget(index.search(query, k=5, per_doc=3), 800)
+    hits = first_look(index, query)
     yield {"type": "status", "text": f"Reading {len({h['path'] for h in hits})} documents"}
     yield found(hits)
     text, why = "", []

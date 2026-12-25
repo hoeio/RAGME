@@ -504,6 +504,17 @@ def test_undo():
     except ValueError: pass
 
 
+def test_nothing_is_worked_out_twice():
+    from ragme import engine as E
+    e, asked = object.__new__(E.Engine), []
+    e.known = {}; e._embed = lambda t: asked.append(t) or [len(x) for x in t]; e._rerank = lambda q, t: asked.append(t) or [len(q + x) for x in t]
+    assert e.embed(["a", "bb", "a"]) == [1, 2, 1] and e.embed(["bb", "ccc"]) == [2, 3] and asked == [["a", "bb"], ["ccc"]]
+    assert e.rerank("q", ["a"]) == [2] and e.rerank("qq", ["a"]) == [3] and e.rerank("q", ["a"]) == [2] and len(asked) == 4  # another question, another score
+    keep, E.REMEMBER = E.REMEMBER, 2
+    try: assert e.embed(["d", "ee", "fff"]) == [1, 2, 3] and len(e.known) == 2
+    finally: E.REMEMBER = keep
+
+
 def test_word_template():
     from docx import Document
     md = "# Plan\n\nIntro **bold**\n\n- one\n\n1. first\n2. second\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n> said"

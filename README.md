@@ -76,6 +76,6 @@ git clone https://github.com/hoeio/RAGME && cd RAGME
 ## License
 
 MIT, see `LICENSE`. Setup downloads these separately, under their own licenses: [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT),
-[Gemma 4 E4B](https://huggingface.co/unsloth/gemma-4-E4B-it-qat-GGUF) (Apache 2.0), [bge-m3](https://huggingface.co/gpustack/bge-m3-GGUF) (MIT),
+[Gemma 4 E4B](https://huggingface.co/unsloth/gemma-4-E4B-it-qat-GGUF) (Apache 2.0) with its [draft model](https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF) (Apache 2.0), [bge-m3](https://huggingface.co/gpustack/bge-m3-GGUF) (MIT),
 [bge-reranker-v2-m3](https://huggingface.co/gpustack/bge-reranker-v2-m3-GGUF) (Apache 2.0) and [uv](https://github.com/astral-sh/uv) (MIT or Apache 2.0).
 The company, people and documents in `eval/corpus` and `eval/old` are made up.
