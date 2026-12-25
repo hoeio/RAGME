@@ -10,20 +10,19 @@ const version = fs.readFileSync(root + "/pyproject.toml", "utf8").match(/^versio
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const until = async (f, what, ms = 180000) => { for (const t = Date.now(); Date.now() - t < ms; await sleep(80)) { const v = await f(); if (v) return v; } throw Error("Waited too long for " + what); };
 
-fs.mkdirSync(W); // stops here if a recording is already running
+fs.mkdirSync(W, {mode: 0o700}); // the log holds the key to the app. Stops here if a recording is already running
 const kids = [];
 try {
   fs.cpSync(root + "/eval/corpus", W + "/Company", {recursive: true}); // made-up documents
   const log = fs.openSync(W + "/log", "w");
   kids.push(spawn("./ragme.sh", [], {cwd: root, stdio: ["ignore", log, log], env: {...process.env, RAGME_HOME: W + "/home", RAGME_OUT: W + "/RAGME Output", RAGME_TRASH: W + "/trash", RAGME_PORT: PORT, RAGME_NO_BROWSER: "1", RAGME_TODAY: "2026-12-23"}}));
-  kids.push(spawn("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + W + "/chrome", "--no-first-run", "about:blank"], {stdio: "ignore"}));
+  kids.push(spawn("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", ["--headless=new", "--remote-debugging-pipe", "--user-data-dir=" + W + "/chrome", "--no-first-run", "about:blank"], {stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"]})); // a private pipe: no port another program could use
   const url = await until(() => fs.readFileSync(W + "/log", "utf8").match(/http:\S+/)?.[0], "RAGME");
-  const cdp = await until(() => fs.existsSync(W + "/chrome/DevToolsActivePort") && fs.readFileSync(W + "/chrome/DevToolsActivePort", "utf8").split("\n")[0], "Chrome");
-  const tab = (await (await fetch(`http://127.0.0.1:${cdp}/json`)).json()).find(t => t.type == "page");
-  const ws = new WebSocket(tab.webSocketDebuggerUrl), waiting = new Map(); let id = 0;
-  await new Promise(r => ws.onopen = r);
-  ws.onmessage = e => { const m = JSON.parse(e.data), w = waiting.get(m.id); waiting.delete(m.id); w && (m.error ? w[1](Error(m.error.message)) : w[0](m.result)); };
-  const send = (method, params = {}) => new Promise((a, b) => { waiting.set(++id, [a, b]); ws.send(JSON.stringify({id, method, params})); });
+  const [, , , out, back] = kids[1].stdio, waiting = new Map(); let id = 0, sessionId, rest = "";
+  back.setEncoding("utf8").on("data", d => { const all = (rest + d).split("\0"); rest = all.pop(); for (const x of all) { const m = JSON.parse(x), w = waiting.get(m.id); waiting.delete(m.id); w && (m.error ? w[1](Error(m.error.message)) : w[0](m.result)); } });
+  const send = (method, params = {}) => new Promise((a, b) => { waiting.set(++id, [a, b]); out.write(JSON.stringify({id, method, params, sessionId}) + "\0"); });
+  const tab = await until(async () => (await send("Target.getTargets")).targetInfos.find(t => t.type == "page"), "Chrome");
+  ({sessionId} = await send("Target.attachToTarget", {targetId: tab.targetId, flatten: true}));
   const js = async code => { const r = await send("Runtime.evaluate", {expression: code, awaitPromise: true, returnByValue: true}); if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description); return r.result.value; };
 
   await send("Emulation.setDeviceMetricsOverride", {width: wide, height: high, deviceScaleFactor: 2, mobile: false});
@@ -81,7 +80,6 @@ try {
   for (const f of fs.readdirSync(root + "/docs/demo")) if (/^ragme-.*\.gif$/.test(f) && !gif.endsWith("/" + f)) fs.rmSync(root + "/docs/demo/" + f); // earlier ones stay in git
   const readme = root + "/README.md"; fs.writeFileSync(readme, fs.readFileSync(readme, "utf8").replace(/docs\/demo\/ragme-[^)]*\.gif/, name));
   console.log(gif, (fs.statSync(gif).size / 1e6).toFixed(1) + " MB", shots.length + " frames filmed");
-  await send("Browser.close").catch(() => {});
 } finally {
   for (const k of kids) k.kill();
   await sleep(3000);
