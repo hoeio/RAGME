@@ -1,11 +1,11 @@
-![RAGME answering with its source, writing and revising a document, and asking before it moves a file](docs/demo/ragme-1.0.1.gif)
+![RAGME answering with its source, writing and revising a document, and asking before it moves a file](docs/demo/ragme-1.0.2.gif)
 
 # RAGME
 
 An on-device assistant for macOS. It searches your documents, answers in English with the passage
 each claim rests on, writes English Word documents, and carries out file tasks. Nothing leaves the Mac.
 
-Current version: **1.0.2**. [What changed in each version](#versions). The film shows the real app, still in version 1.0.1, with made-up documents; waiting is shortened.
+Current version: **1.0.2**. [What changed in each version](#versions). The film shows the real app with made-up documents; waiting is shortened.
 
 ## Install
 
