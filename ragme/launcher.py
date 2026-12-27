@@ -1,6 +1,6 @@
 """The only part of RAGME outside a sandbox: macOS allows no sandbox within a sandbox, so something must start them all.
 Kept small, and to the standard library. It never looks inside a document, and does a fixed list of things for the app."""
-import ctypes, json, os, re, shutil, signal, socket, stat, subprocess, sys, tempfile, threading, time
+import ctypes, json, os, re, select, shutil, signal, socket, stat, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -30,6 +30,11 @@ PICKER = """ObjC.import('AppKit'); const app = $.NSApplication.sharedApplication
 const p = $.NSOpenPanel.openPanel; p.canChooseDirectories = true; p.canChooseFiles = false; p.message = 'RAGME';
 p.level = 3; app.activateIgnoringOtherApps(true); p.runModal == 1 ? p.URL.path.js : ''"""
 PICKERS = {"folder": PICKER, "template": PICKER.replace("p.canChooseDirectories = true; p.canChooseFiles = false;", "p.canChooseDirectories = false; p.allowedFileTypes = $(['docx', 'dotx']);")}
+# Apple's text recognition, for scans
+EYES = """ObjC.import('Vision');
+function run(files){return JSON.stringify(files.map(f=>{const r=$.VNRecognizeTextRequest.alloc.init;r.recognitionLevel=0;r.usesLanguageCorrection=false;r.automaticallyDetectsLanguage=true;
+const h=$.VNImageRequestHandler.alloc.initWithURLOptions($.NSURL.fileURLWithPath(f),$());if(!h.performRequestsError($([r]),Ref()))return null;
+return ObjC.unwrap(r.results).map(o=>{const b=o.boundingBox;return [ObjC.unwrap(ObjC.unwrap(o.topCandidates(1))[0].string),b.origin.x,1-b.origin.y-b.size.height,b.size.width,b.size.height]})}))}"""
 engines = {}
 
 
@@ -73,8 +78,10 @@ def read(data, ext):
         given.write(data)
         given.seek(0)
         code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from ragme.reader import main; main()"
-        p = subprocess.Popen(sandboxed("reader", [PYTHON, "-I", "-c", code, ext], TMP=tmp), stdin=given, stdout=told,
-                             stderr=subprocess.DEVNULL, cwd="/", env={"TMPDIR": tmp + "/", "HOME": tmp, "PATH": "/usr/bin:/bin"}, start_new_session=True)
+        (asked, ask), (see, seen) = os.pipe(), os.pipe()
+        env, eyes = {"TMPDIR": tmp + "/", "HOME": tmp, "PATH": "/usr/bin:/bin"}, None
+        p = subprocess.Popen(sandboxed("reader", [PYTHON, "-I", "-c", code, ext, str(ask), str(see)], TMP=tmp), stdin=given, stdout=told,
+                             stderr=subprocess.DEVNULL, cwd="/", env=env, start_new_session=True, pass_fds=(ask, see))
         end, why = time.monotonic() + (SCAN_SECONDS if ext == ".pdf" else SECONDS), "damaged: reading it stopped halfway"
         try:
             while True:
@@ -82,15 +89,24 @@ def read(data, ext):
                     p.wait(0.1)
                     break
                 except subprocess.TimeoutExpired:
-                    if time.monotonic() > end or footprint(p.pid) > MEMORY:
+                    if time.monotonic() > end or footprint(p.pid) + (footprint(eyes.pid) if eyes else 0) > MEMORY:
                         why = "takes too much time or memory to read"
                         break
+                # neither sandbox may start a process, so these two are all there is to watch and to stop
+                if eyes and eyes.poll() is not None:
+                    if eyes.returncode and select.select([], [seen], [], 0)[1]:
+                        os.write(seen, b"null\n")
+                    eyes = None
+                if not eyes and select.select([asked], [], [], 0)[0]:  # pictures 0.png, 1.png ... wait to be read
+                    n = min(os.read(asked, 1)[0], 8)
+                    eyes = subprocess.Popen(sandboxed("eyes", ["/usr/bin/osascript", "-l", "JavaScript", "-e", EYES, *[f"{tmp}/{k}.png" for k in range(n)]], TMP=tmp),
+                                            stdin=subprocess.DEVNULL, stdout=seen, stderr=subprocess.DEVNULL, cwd="/", env=env, start_new_session=True)
         finally:
-            try:
-                os.killpg(p.pid, signal.SIGKILL)  # with whatever it started
-            except (ProcessLookupError, PermissionError):
-                pass  # nothing is left of it
-            p.wait()
+            for x in filter(None, (p, eyes)):
+                x.kill()
+                x.wait()
+            for fd in (asked, ask, see, seen):
+                os.close(fd)
         told.seek(0)
         out = told.read(REPLY + 1)
     return out if p.returncode == 0 and 0 < len(out) <= REPLY else json.dumps({"error": why}).encode()
@@ -100,17 +116,30 @@ def show(_, key):
     """RAGME's own page. No other address can be asked for: an address can carry text to whoever owns it."""
     if not re.fullmatch(r"[\w-]{20,64}", key):
         raise ValueError("not a key")
-    subprocess.run(["/usr/bin/open", f"http://127.0.0.1:{PORT}/#{key}"], check=True)
+    # through stdin: the arguments of a program can be seen by every user of the Mac
+    subprocess.run(["/usr/bin/osascript", "-"], input=f'open location "http://127.0.0.1:{PORT}/#{key}"'.encode(), stdout=subprocess.DEVNULL, check=True)
     return b""
 
 
+# The program that opens files of a kind, by kind and not by file
+HANDLER = """ObjC.import('AppKit'); $.NSBundle.bundleWithPath('/System/Library/Frameworks/UniformTypeIdentifiers.framework').load;
+function run([ext]) { const u = $.NSWorkspace.sharedWorkspace.URLForApplicationToOpenContentType($.NSClassFromString('UTType').typeWithFilenameExtension(ext)); return u.isNil() ? '' : u.path.js }"""
+
+
+def handler(ext):
+    app = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", HANDLER, ext], capture_output=True, text=True).stdout.strip()
+    return app if app.startswith(("/Applications/", "/System/")) else ""  # where the app's sandbox cannot write
+
+
 def reveal(_, path, launch=False):
-    """Show a file in Finder. Only the plain files RAGME wrote itself open directly."""
+    """Show a file in Finder. Only the plain files RAGME wrote itself open directly, and always in the program for that kind of file:
+    the app could swap the file for a program after the check, and this way it would be shown as text and not run."""
     p = Path(path)
     if not p.is_absolute() or p.resolve() != p or not stat.S_ISREG(p.lstat().st_mode):
         raise ValueError("not a plain file")
     ours = OUT in p.parents and p.suffix.lower() in {".docx", ".ics", ".md", ".txt"}
-    subprocess.run(["/usr/bin/open", *([] if launch is True and ours else ["-R"]), str(p)], check=True)
+    app = handler(p.suffix[1:].lower()) if launch is True and ours else ""
+    subprocess.run(["/usr/bin/open", *(["-a", app] if app else ["-R"]), str(p)], check=True)
     return b""
 
 

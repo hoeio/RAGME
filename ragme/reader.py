@@ -226,6 +226,9 @@ def main():
     import resource
     resource.setrlimit(resource.RLIMIT_FSIZE, (500_000_000,) * 2)
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    if len(sys.argv) > 3:
+        from . import legacy
+        legacy.eyes = int(sys.argv[2]), open(int(sys.argv[3]), "rb")
     try:
         parts, warn = extract(sys.argv[1], sys.stdin.buffer.read())
         out = {"parts": parts, "warn": warn}

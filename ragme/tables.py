@@ -1,14 +1,14 @@
 """Every row of a sheet in SQLite, in memory, so that totals are worked out and not guessed."""
 import re, sqlite3, time
 
-NUMBER = re.compile(r"\(?[-+]?\s*(?:USD|EUR|GBP|[$€£])?\s*[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*%?\)?")
+NUMBER = re.compile(r"\(?[-+]?\s*(?:(?:USD|EUR|GBP|[$€£])\s*)?[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*%?\)?")
 TOTAL = re.compile(r"(?:.{0,40}\b)?(?:sub[ -]?)?totals?:?", re.I)
 SECONDS, ROWS = 10, 200
 
 
 def number(cell):
     """The cell as a number, or None. A code such as 007 is not one."""
-    if not NUMBER.fullmatch(cell) or re.match(r"0\d", cell):
+    if len(cell) > 40 or not NUMBER.fullmatch(cell) or re.match(r"0\d", cell):
         return None
     n = float(re.sub(r"[^\d.]", "", cell)) * (-1 if "-" in cell or cell[0] == "(" else 1)
     return int(n) if n.is_integer() else n
@@ -16,7 +16,7 @@ def number(cell):
 
 def unit(cells):
     """"3 days", "21 days": the word they all share, so that they can be counted as numbers."""
-    ends = [m[1].lower().rstrip("s") if (m := re.fullmatch(r".*\d\)?\s*([A-Za-z][A-Za-z/. ]{0,15})", c)) and number(c[:m.start(1)].strip()) is not None else "" if number(c) is not None else "?" for c in cells]
+    ends = [m[1].lower().rstrip("s") if len(c) <= 60 and (m := re.fullmatch(r".*\d\)?\s*([A-Za-z][A-Za-z/. ]{0,15})", c)) and number(c[:m.start(1)].strip()) is not None else "" if number(c) is not None else "?" for c in cells]
     best = max(set(ends) - {"", "?"}, key=ends.count, default="")
     return best if best and ends.count(best) + ends.count("") >= 0.8 * len(ends) else ""
 
@@ -64,7 +64,7 @@ class Tables:
         kept = [r for r in body if not summed(r)]  # or everything would be counted twice
         taken, name = set(), f"t{len(self.sheets) + 1}"
         units = [unit([r[i] for r in kept if i < len(r) and r[i]]) for i in range(width)]
-        kept = [[re.sub(rf"\s*{re.escape(u)}s?$", "", c, flags=re.I) if u else c for c, u in zip(r + [""] * (width - len(r)), units)] for r in kept] if any(units) else kept
+        kept = [[re.sub(rf"\s*{re.escape(u)}s?$", "", c, flags=re.I) if u and len(c) <= 60 else c for c, u in zip(r + [""] * (width - len(r)), units)] for r in kept] if any(units) else kept
         cols = [slug(" ".join(filter(None, [head[i] if i < len(head) else "", u and f"in {u}s"])), taken) for i, u in enumerate(units)]
         cells = [[(c if (n := number(c)) is None else n) if c else None for c in r + [""] * (width - len(r))] for r in kept]
         kinds, odd = [], {}

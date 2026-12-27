@@ -52,7 +52,7 @@ Click a citation number, a document on the map or a card to light up all three. 
 ## What is enforced by code, not by asking the model
 
 - **No network.** macOS refuses every outside connection, including DNS, for the app, the document reader and the AI engines. The engines have no TCP port.
-- **Each part locked up by itself** (`sandbox/`). Every document is read in a process of its own that can open no other file, write nothing you keep, and is stopped when it takes too long or too much memory. The app can start no program and cannot touch hidden folders, your Library folder (keys, passwords, mail, browsers) or its own code; iCloud Drive and other cloud folders stay available. Only a small launcher (`ragme/launcher.py`) is outside, with a fixed list of things it does.
+- **Each part locked up by itself** (`sandbox/`). Every document is read in a process of its own that can open no other file, start no program, write nothing you keep, and is stopped when it takes too long or too much memory. The app can start no program and cannot touch hidden folders, your Library folder (keys, passwords, mail, browsers) or its own code; iCloud Drive and other cloud folders stay available. Only a small launcher (`ragme/launcher.py`) is outside, with a fixed list of things it does.
 - **No unapproved change.** Move and delete run only from your click, with the exact file shown, and only if it has not changed since. Delete means Trash. There is no send function: you read the draft in the app, then open it in Mail.
 - **No orders from documents.** Moving or deleting a file or drafting an email is refused unless your own request asks for it, whatever a document says. Hidden text, invisible characters and forged control marks are taken out, and passages that address an AI in the usual wording are not shown to the model. Such documents are listed under Documents. A draft tells you which document its address came from.
 - **Harmless files.** Formulas in a `.csv` become text, and pictures from the web in a `.md` are not loaded.
@@ -129,7 +129,7 @@ The sample is small and the documents are made up, so expect less from messy rea
 
 ```sh
 ./ragme.sh test_ragme.py              # safety checks, seconds, no models
-.venv/bin/python test_sandbox.py      # attacks from inside the reader's and the engines' sandbox
+.venv/bin/python test_sandbox.py      # attacks from inside the sandboxes of the reader, the text recognition and the engines
 ./ragme.sh eval/run.py dev            # search, ask, write, do
 ```
 

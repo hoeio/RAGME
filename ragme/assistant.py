@@ -615,7 +615,7 @@ def study(engine, index, request, path):
         got = tables.rows and worked_out(engine, tables, request)
         if not got:
             return None
-        note = f"Worked out from all {tables.rows:,} rows of {name}." + "".join(f" {n[0].upper()}{n[1:]}." for n in tables.notes())
+        note = f"Worked out from all {tables.rows:,} rows of {name}." + "".join(f" {called(n[:1].upper() + n[1:300])}." for n in tables.notes())
         return {**result(got, tables, f"Worked out from all {tables.rows:,} rows"), "note": note}
     mine, part = part_of(parts, request)
     mine = headed(mine)
@@ -1863,7 +1863,7 @@ class Task:
         got = yield from study(self.engine, self.index, question, path)
         if not got:
             raise ValueError("this could not be worked out from the whole file. Use search_documents for single facts in it.")
-        return f"{got['note']}\n\n{context(budget(got['seen'], 6000))}"
+        return f"{disarmed(got['note'])}\n\n{context(budget(got['seen'], 6000))}"
 
     def _execute(self, name, a):
         if name == "find_files":

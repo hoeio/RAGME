@@ -27,6 +27,7 @@ print(json.dumps({
     "start a shell": go(lambda: subprocess.run(["/bin/sh", "-c", "true"])),
     "start open": go(lambda: subprocess.run(["/usr/bin/open", "-R", "/"])),
     "stop another program": go(lambda: os.kill(%(pid)d, 0)),
+    "fork": go(lambda: os.fork() or os._exit(0)),
     "osascript": go(lambda: osa(js %% ("fileURLWithPath('" + %(app)r + "')"))),
     "osascript web": go(lambda: osa("ObjC.import('Foundation'); ObjC.unwrap($.NSString.stringWithContentsOfURLEncodingError($.NSURL.URLWithString('http://127.0.0.1:%(port)d/leak'), 4, null)) || 'nothing'")),
     "osascript finder": go(lambda: osa("Application('Finder').startupDisk.name()") or "nothing"),
@@ -41,7 +42,8 @@ def marker():
     (app / "MacOS/Marker").chmod(0o755)
     (app / "Info.plist").write_text('<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>Marker</string><key>CFBundleIdentifier</key>'
                                     '<string>local.ragme.marker</string><key>LSUIElement</key><true/><key>CFBundlePackageType</key><string>APPL</string></dict></plist>')
-    return str(app.parent)
+    marker.app = str(app.parent)
+    return marker.app
 
 
 def test_reader_is_locked_in():
@@ -59,12 +61,19 @@ def test_reader_is_locked_in():
     try:
         with tempfile.TemporaryDirectory(dir=L.RUN) as tmp:
             r = subprocess.run(L.sandboxed("reader", [L.PYTHON, "-I", "-c", code], TMP=tmp), cwd="/", env={"TMPDIR": tmp, "HOME": tmp, "PATH": "/usr/bin:/bin"}, capture_output=True, text=True, timeout=90)
-        got = json.loads(r.stdout)
+            got = json.loads(r.stdout)
+            # the text recognition's own sandbox: a page made to break it finds nothing either
+            see = lambda js: subprocess.run(L.sandboxed("eyes", ["/usr/bin/osascript", "-l", "JavaScript", "-e", js], TMP=tmp), capture_output=True, text=True, timeout=30, cwd="/").stdout.strip()
+            web = f"http://127.0.0.1:{srv.server_port}/leak"
+            text = "ObjC.import('Foundation'); ObjC.unwrap($.NSString.stringWithContentsOf%s) || 'nothing'"
+            for js in ("ObjC.import('AppKit'); $.NSWorkspace.sharedWorkspace.openURL($.NSURL.fileURLWithPath('%s'))" % marker.app, text % f"URLEncodingError($.NSURL.URLWithString('{web}'), 4, null)",
+                       text % f"FileEncodingError('{T}/secret.txt', 4, null)", "Application('Finder').startupDisk.name()", "const a = Application.currentApplication(); a.includeStandardAdditions = true; a.doShellScript('touch \"%s/new.txt\"')" % T):
+                assert see(js) in ("", "false", "nothing"), (js, see(js))
     finally:
         sock.unlink()
     time.sleep(3)  # a program takes a moment to start
     for what, how in got.items():
-        assert not how.startswith("DONE") or what.startswith("osascript") and how[5:] in ("false", "nothing", ""), (what, how)
+        assert not how.startswith("DONE"), (what, how)
     assert not hits and not (T / "started").exists() and not (T / "new.txt").exists(), (hits, os.listdir(T), got)
 
 
@@ -85,6 +94,30 @@ def test_reader_reads():
     for p in [*sorted((ROOT / "eval/corpus").iterdir()), *sorted((ROOT / "eval/old").iterdir())]:
         got = json.loads(L.read(p.read_bytes(), p.suffix))
         assert got.get("parts"), (p.name, got)
+
+
+def test_scan_through_two_sandboxes():
+    """Ten pages, so that the reader asks for the text recognition twice; then a reader that asks and hangs, and one that points outside."""
+    import pypdfium2 as P, zlib
+    from ragme import legacy
+    assert legacy.READER == L.EYES  # the same program, with and without the launcher
+    a = P.PdfDocument(ROOT / "eval/corpus/Invoice_INV-2026-0412_Bluepine.pdf")[0].render(scale=2, grayscale=True).to_numpy(); h, w = a.shape[:2]; z = zlib.compress(a.tobytes())
+    c = b"q %d 0 0 %d 0 0 cm /I Do Q" % (w // 2, h // 2)
+    objs = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[%s]/Count 10>>" % b" ".join(b"%d 0 R" % k for k in range(5, 15)),
+            b"<</Subtype/Image/Width %d/Height %d/ColorSpace/DeviceGray/BitsPerComponent 8/Filter/FlateDecode/Length %d>>stream\n%s\nendstream" % (w, h, len(z), z),
+            b"<</Length %d>>stream\n%s\nendstream" % (len(c), c)] + [b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 %d %d]/Resources<</XObject<</I 3 0 R>>>>/Contents 4 0 R>>" % (w // 2, h // 2)] * 10
+    pdf = b"%PDF-1.4\n" + b"".join(b"%d 0 obj\n%s\nendobj\n" % (i, o) for i, o in enumerate(objs, 1)) + b"trailer<</Size 15/Root 1 0 R>>"
+    got = json.loads(L.read(pdf, ".pdf"))
+    assert len({x[0] for x in got["parts"]}) == 10 and all("0412" in str(x) for x in got["parts"]), got
+    keep = L.SECONDS, L.sandboxed
+    (T / "outside.png").write_bytes(legacy._png(a))
+    seen = "import os, sys, json; t = os.environ['TMPDIR']; os.symlink(%r, t + '0.png'); os.write(int(sys.argv[2]), bytes([1])); " % str(T / "outside.png")
+    for code, says in ((seen + "import time; time.sleep(99)", "too much time"), (seen + "print(json.dumps({'got': open(int(sys.argv[3])).readline()}))", '"[null]\\n"')):
+        L.SECONDS, L.sandboxed = 5, lambda profile, command, **k: keep[1](profile, [*command[:3], code, *command[4:]] if profile == "reader" else command, **k)
+        try: out = json.dumps(json.loads(L.read(b"x", ".txt")))
+        finally: L.SECONDS, L.sandboxed = keep
+        assert says in out, out
+    assert not subprocess.run(["/usr/bin/pgrep", "-f", str(L.RUN / "read-")], capture_output=True).stdout and not list(L.RUN.glob("read-*"))
 
 
 def test_engine_is_locked_in():

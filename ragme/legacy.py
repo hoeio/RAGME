@@ -1,6 +1,6 @@
 """Scans and old Office files, read here and nowhere else. No converter: macOS textutil hands files to a helper outside
 our sandbox that downloads what they link to. Text recognition is Apple's Vision framework, which works on this Mac."""
-import bisect, datetime as dt, json, re, struct, subprocess, tempfile, threading, zlib
+import bisect, contextlib, datetime as dt, json, os, re, struct, subprocess, tempfile, threading, zlib
 from pathlib import Path
 
 LOCKED = "locked with a password"
@@ -335,11 +335,22 @@ def _lines(found):
     return "\n".join(_row([p[0] for p in r]) if len(r) > 1 else r[0][0] for r in out)
 
 
+eyes = None  # in the reader: (ask, told), pipes to the launcher, which runs the text recognition in a sandbox of its own
+
+
+def _see(names):
+    if not eyes:
+        r = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", READER, *names], capture_output=True, text=True, timeout=600)
+        return None if r.returncode else json.loads(r.stdout)
+    os.write(eyes[0], bytes([len(names)]))
+    return json.loads(eyes[1].readline())
+
+
 def recognise(pages):
     """The text in pictures of pages (pypdfium2 pages), in order."""
     out = []
     for i in range(0, len(pages), 8):
-        with tempfile.TemporaryDirectory() as d:  # readable only by this user, gone in seconds
+        with tempfile.TemporaryDirectory() if not eyes else contextlib.nullcontext(tempfile.gettempdir()) as d:  # readable only by this user, gone in seconds
             names = []
             for k, p in enumerate(pages[i:i + 8]):
                 with PDFIUM:
@@ -347,8 +358,8 @@ def recognise(pages):
                     picture = p.render(scale=scale, grayscale=True).to_numpy().copy()
                 names.append(f"{d}/{k}.png")
                 Path(names[-1]).write_bytes(_png(_clean(picture, scale * 72)))
-            r = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", READER, *names], capture_output=True, text=True, timeout=600)
-        if r.returncode:
+            seen = _see(names)
+        if seen is None:
             raise ValueError("a scan, and text recognition failed on this Mac")
-        out += [AMOUNT.sub(lambda m: m[0].replace(".", ","), _lines(f or [])) for f in json.loads(r.stdout)]
+        out += [AMOUNT.sub(lambda m: m[0].replace(".", ","), _lines(f or [])) for f in seen]
     return out
