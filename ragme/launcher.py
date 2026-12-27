@@ -64,9 +64,11 @@ def start(_, names):
             os.kill(pid, signal.SIGTERM)
         sock.unlink(missing_ok=True)
         if model == "chat.gguf" and (MODELS / DRAFT).exists():  # made for this model only
-            args += ["-md", str(MODELS / DRAFT), "--spec-type", "draft-mtp", "--spec-draft-n-max", "3"]
+            args += ["-md", str(MODELS / DRAFT), "--spec-type", "draft-mtp", "--spec-draft-n-max", "3"]  # 6 with a floor of 0.6 is faster on long documents, but words 4 of 27 tasks differently
+        # without this llama.cpp wakes the processor 140 times a second in each engine, asleep or not, to keep its memory wired
+        env = {**os.environ, "GGML_METAL_NO_RESIDENCY": "1"}
         engines[n] = subprocess.Popen(sandboxed("engine", [str(LLAMA / "llama-server"), "-m", str(MODELS / model), "--host", str(sock), *COMMON, *args], SOCK=sock, MODELS=MODELS, LLAMA=LLAMA),
-                                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, env=env)
     return json.dumps({n: engines[n].pid for n in names}).encode()
 
 
@@ -82,11 +84,18 @@ def read(data, ext):
         env, eyes = {"TMPDIR": tmp + "/", "HOME": tmp, "PATH": "/usr/bin:/bin"}, None
         p = subprocess.Popen(sandboxed("reader", [PYTHON, "-I", "-c", code, ext, str(ask), str(see)], TMP=tmp), stdin=given, stdout=told,
                              stderr=subprocess.DEVNULL, cwd="/", env=env, start_new_session=True, pass_fds=(ask, see))
+        os.close(ask)
+        word, gone = b"", False
         end, why = time.monotonic() + (SCAN_SECONDS if ext == ".pdf" else SECONDS), "damaged: reading it stopped halfway"
         try:
             while True:
                 try:
-                    p.wait(0.1)
+                    if eyes or gone:
+                        (eyes or p).wait(0.1)
+                    elif select.select([asked], [], [], 0.1)[0]:  # a page to read, or the end: only the reader holds the other side
+                        word = os.read(asked, 1)
+                        gone = not word
+                    p.wait(0.05 if gone else 0)
                     break
                 except subprocess.TimeoutExpired:
                     if time.monotonic() > end or footprint(p.pid) + (footprint(eyes.pid) if eyes else 0) > MEMORY:
@@ -97,15 +106,15 @@ def read(data, ext):
                     if eyes.returncode and select.select([], [seen], [], 0)[1]:
                         os.write(seen, b"null\n")
                     eyes = None
-                if not eyes and select.select([asked], [], [], 0)[0]:  # pictures 0.png, 1.png ... wait to be read
-                    n = min(os.read(asked, 1)[0], 8)
-                    eyes = subprocess.Popen(sandboxed("eyes", ["/usr/bin/osascript", "-l", "JavaScript", "-e", EYES, *[f"{tmp}/{k}.png" for k in range(n)]], TMP=tmp),
+                if not eyes and word:  # the number of the last picture to read: 0.png to 7.png, or 8.png to 15.png while the others are being replaced
+                    n, word = min(word[0], 15), b""
+                    eyes = subprocess.Popen(sandboxed("eyes", ["/usr/bin/osascript", "-l", "JavaScript", "-e", EYES, *[f"{tmp}/{k}.png" for k in range(n & 8, n + 1)]], TMP=tmp),
                                             stdin=subprocess.DEVNULL, stdout=seen, stderr=subprocess.DEVNULL, cwd="/", env=env, start_new_session=True)
         finally:
             for x in filter(None, (p, eyes)):
                 x.kill()
                 x.wait()
-            for fd in (asked, ask, see, seen):
+            for fd in (asked, see, seen):
                 os.close(fd)
         told.seek(0)
         out = told.read(REPLY + 1)

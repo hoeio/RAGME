@@ -153,9 +153,9 @@ const hints={ask:"What do you need to know?",write:"Describe the English documen
 function paint(){const g=$("#go"),none=S.ready&&!S.folders.length,on=rev&&mode()=="write";g.textContent=ctl?"Stop":on?"Revise":"Send";g.disabled=gone||saving||!ctl&&(!S.ready||none||!$("#t").value.trim());$("#rev").hidden=!on;if(on)$("#rev span").textContent=`Revising “${rev.name}”`;$("#t").placeholder=on?"What should change?":hints[mode()];$("#where").textContent=scope.length?scope.length==1?"Only "+base(scope[0]):`Only ${scope.length} places`:"All documents";$("#where").title=scope.map(home).join("\n");$("#where").classList.toggle("set",!!scope.length);
  $("#new").hidden=!$("#thread").children.length;$("#none").hidden=!none;document.body.classList.toggle("none",!!none)}
 $("#none").append(btn("btn go","Add a folder",()=>pick()));
-document.querySelectorAll("[name=m]").forEach(r=>r.onchange=()=>{paint();$("#t").focus()});$("#t").oninput=()=>{paint();clearTimeout(typed);typed=setTimeout(ahead,/[?.!]\s*$/.test($("#t").value)?0:800)};
+document.querySelectorAll("[name=m]").forEach(r=>r.onchange=()=>{paint();$("#t").focus()});$("#t").oninput=()=>{paint();if(S.ready&&Date.now()-woke>60000){woke=Date.now();post("/wake",{}).catch(()=>{})}clearTimeout(typed);typed=setTimeout(ahead,/[?.!]\s*$/.test($("#t").value)?0:800)};
 // a pause while typing a first question: let the passages be found and read now, so the answer starts at once. A follow-up is reworded first, so it cannot be prepared.
-let typed,warming=false;async function ahead(){const text=$("#t").value.trim();if(warming||ctl||!S.ready||S.indexing||!S.folders.length||mode()!="ask"||hist.length||text.split(/\s+/).length<4)return;
+let typed,warming=false,woke=0;async function ahead(){const text=$("#t").value.trim();if(warming||ctl||!S.ready||S.indexing||!S.folders.length||mode()!="ask"||hist.length||text.split(/\s+/).length<4)return;
  warming=true;try{await post("/warm",{text,scope})}catch{}warming=false;if(!ctl&&$("#t").value.trim()!=text)ahead()}
 $("#t").onkeydown=e=>{if(e.key=="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!ctl&&!$("#go").disabled)$("#f").requestSubmit()}}
 $("#f").onsubmit=async e=>{e.preventDefault();if(ctl)return ctl.abort();const text=$("#t").value.trim(),m=mode();if(!text||$("#go").disabled)return;

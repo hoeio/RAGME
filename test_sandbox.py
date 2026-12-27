@@ -111,7 +111,7 @@ def test_scan_through_two_sandboxes():
     assert len({x[0] for x in got["parts"]}) == 10 and all("0412" in str(x) for x in got["parts"]), got
     keep = L.SECONDS, L.sandboxed
     (T / "outside.png").write_bytes(legacy._png(a))
-    seen = "import os, sys, json; t = os.environ['TMPDIR']; os.symlink(%r, t + '0.png'); os.write(int(sys.argv[2]), bytes([1])); " % str(T / "outside.png")
+    seen = "import os, sys, json; t = os.environ['TMPDIR']; os.symlink(%r, t + '0.png'); os.write(int(sys.argv[2]), bytes([0])); " % str(T / "outside.png")
     for code, says in ((seen + "import time; time.sleep(99)", "too much time"), (seen + "print(json.dumps({'got': open(int(sys.argv[3])).readline()}))", '"[null]\\n"')):
         L.SECONDS, L.sandboxed = 5, lambda profile, command, **k: keep[1](profile, [*command[:3], code, *command[4:]] if profile == "reader" else command, **k)
         try: out = json.dumps(json.loads(L.read(b"x", ".txt")))

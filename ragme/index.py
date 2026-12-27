@@ -1,5 +1,5 @@
 """Read files -> chunks -> SQLite (keyword + vectors) -> hybrid search with reranking."""
-import copy, json, os, re, sqlite3, stat, threading
+import copy, json, os, queue, re, sqlite3, stat, threading
 from pathlib import Path
 import numpy as np
 from . import reader
@@ -34,6 +34,25 @@ def read(path):
     if sum(len(t) for _, t in parts) > MAX_TEXT:
         raise ValueError("file expands to an unreasonable size")
     return parts, str(got["warn"])[:300]
+
+
+def early(path):
+    """Start reading a file now; calling the result waits for it. A daemon, so that quitting does not."""
+    box = queue.SimpleQueue()
+
+    def go():
+        try:
+            box.put((read(path), None))
+        except Exception as e:
+            box.put((None, e))
+    threading.Thread(target=go, daemon=True).start()
+
+    def got():
+        out, e = box.get()
+        if e:
+            raise e
+        return out
+    return got
 
 
 def parse(path):
@@ -274,22 +293,33 @@ class Index:
                 if p not in found:
                     with self.lock, self.db:
                         self.db.execute("DELETE FROM kept WHERE path=?", (p,))
+            stale = not have.keys() <= found.keys()
             todo = [p for p in found if have.get(p, (0, None))[1] != found[p]]
+            coming = {}
+
+            def text(n):  # one file at a time; the next is read while this one's vectors are worked out
+                out = coming.pop(n, None) or early(todo[n])
+                try:
+                    return out()
+                finally:
+                    if n + 1 < len(todo) and self._shared(todo[n + 1]):
+                        coming[n + 1] = early(todo[n + 1])
             for n, p in enumerate(todo):
                 if not self._shared(p):
                     continue
                 progress(n, len(todo), Path(p).name)
-                self._index(p, *found[p], lambda part: progress(n, len(todo), f"{Path(p).name}, {part:.0%}"))
+                self._index(p, *found[p], lambda: text(n), lambda part: progress(n, len(todo), f"{Path(p).name}, {part:.0%}"))
                 if n % 50 == 49:
                     self._load()
-            self._load()
+            if todo or stale:
+                self._load()
             progress(len(todo), len(todo), "")
             return len(todo)
 
-    def _index(self, path, mtime, size, tell=lambda part: None):
+    def _index(self, path, mtime, size, text, tell=lambda part: None):
         name, err, chunks, full, vecs, date, warn = nfc(Path(path).stem), None, [], [], [], "", ""
         try:
-            parts, warn = read(path)
+            parts, warn = text()
             chunks, date = chunk(parts), doc_date(name, parts[0][1])
             # the document's opening line lets keyword search match a mid-document passage by its subject
             lead = re.sub(r"[#|\s]+", " ", chunks[0][0] + " " + chunks[0][2])[:160].strip()

@@ -118,7 +118,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.past(body)
             if not state["ready"]:
                 raise ValueError(state["error"] or "Still starting. Try again in a moment.")
-            fn = {"/ask": self.ask, "/warm": self.warm, "/write": self.write_doc, "/undo": self.undo, "/do": self.do, "/approve": self.approve,
+            fn = {"/ask": self.ask, "/warm": self.warm, "/wake": self.wake, "/write": self.write_doc, "/undo": self.undo, "/do": self.do, "/approve": self.approve,
                   "/folder": self.folder, "/open": self.open_file, "/pick": self.pick, "/docs": self.docs, "/template": self.template}.get(self.path)
             if not fn:
                 return self._json({"error": "not found"}, 404)
@@ -163,6 +163,11 @@ class Handler(BaseHTTPRequestHandler):
     def ask(self, b):
         assistant.begin(engine, b["text"][:4000], b.get("scope"))
         self._stream(self._kept("ask", b, assistant.ask(engine, scoped(b), b["text"][:4000], b.get("history", [])[-2:])))
+
+    def wake(self, b):
+        """Someone starts typing."""
+        engine.wake()
+        self._json({"ok": True})
 
     def warm(self, b):
         """The question so far, before it is sent. Nothing of it is kept."""

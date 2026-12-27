@@ -445,6 +445,32 @@ def test_long_file_is_read_once():
     assert ix._q("SELECT count(*) FROM kept")[0][0]; ix.remove_folder(str(d.resolve())); assert not ix._q("SELECT count(*) FROM kept")[0][0]
 
 
+def test_next_file_is_read_ahead():
+    """The next file is read while this one is worked in, never two at once, and nothing is loaded again when nothing changed."""
+    import threading, time
+    d = T / "ahead"; d.mkdir(); [(d / f"{i}.txt").write_text(f"Note {i} on pump {i}.") for i in range(6)]; (d / "3.txt").write_text("")  # one that fails
+    keep, now, most, order, lock = I.read, [0], [0], [], threading.Lock()
+    def read(p):
+        with lock: now[0] += 1; most[0] = max(most[0], now[0]); order.append(Path(p).name)
+        time.sleep(0.02)
+        try:
+            if Path(p).name == "3.txt": raise ValueError("no text")
+            return keep(p)
+        finally:
+            with lock: now[0] -= 1
+    class Slow(FakeEngine):
+        def embed(self, t): order.append("embed"); time.sleep(0.05); return super().embed(t)
+    I.read = read
+    try:
+        ix = I.Index(Slow(), T / "ahead.db"); ix.add_folder(d); ix.sync()
+        assert most[0] == 1 and order.index("1.txt", 1) < len(order) - 1 - order[::-1].index("embed") and sorted(x for x in order if x != "embed") == [f"{i}.txt" for i in range(6)], order
+        assert [x["name"] for x in ix.docs() if x["error"]] == ["3"] or [x["error"] for x in ix.docs() if "3" in x["name"]] == ["no text"], ix.docs()
+        loads, load = [], ix._load; ix._load = lambda: loads.append(1) or load()
+        ix.sync(); assert not loads
+        (d / "1.txt").unlink(); ix.sync(); assert loads and len(ix.matrix[0]) == 4
+    finally: I.read = keep
+
+
 def test_whole_document():
     """A scripted model: what counts is that every passage is looked at, that code does the sum, and that nothing goes missing unnoticed."""
     d = T / "whole"; d.mkdir(); trees = [f"Tree{chr(65 + i // 26)}{chr(97 + i % 26)}" for i in range(60)]; cost = {t: 1000 + 37 * i for i, t in enumerate(trees)}

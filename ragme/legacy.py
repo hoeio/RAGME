@@ -294,7 +294,7 @@ def _png(a):
     h, w = a.shape[:2]
     part = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
     return b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0)) + \
-        part(b"IDAT", zlib.compress(b"".join(b"\0" + r.tobytes() for r in a.reshape(h, w)), 1)) + part(b"IEND", b"")
+        part(b"IDAT", zlib.compress(b"".join(b"\0" + r.tobytes() for r in a.reshape(h, w)), 0)) + part(b"IEND", b"")
 
 
 def _clean(a, dpi):
@@ -303,18 +303,24 @@ def _clean(a, dpi):
     a = a.reshape(a.shape[:2])
     s = a[::4, ::4].astype(np.float32)
     s, (h, w) = s.mean() - s, s.shape
-    x = np.arange(w)
-    slope = max(np.arange(-.03, .0301, .001), key=lambda k: np.var(s[(np.arange(h)[:, None] + np.round(x * k).astype(int)) % h, x].sum(1)))
+    x, run = np.arange(w), np.pad(np.cumsum(s, 1, dtype=np.float64), ((0, 0), (1, 0)))
+    def sharp(k):  # columns that move by the same step move together
+        step = np.round(x * k).astype(int)
+        ends = np.r_[0, np.flatnonzero(np.diff(step)) + 1, w]
+        return np.var(sum(np.roll(run[:, b] - run[:, a], -step[a]) for a, b in zip(ends, ends[1:])))
+    slope = max(np.arange(-.03, .0301, .001), key=sharp)
     h, w = a.shape
     if abs(slope) > .0005:
         a = a[(np.arange(h)[:, None] + np.round(np.arange(w) * slope).astype(int)).clip(0, h - 1), np.arange(w)]
     paper, n, r = np.median(a), max(1, int(dpi // 75)), max(1, int(dpi // 14))  # r: the least height of a line
     ink = np.convolve(np.clip(paper - 40 - a.astype(np.float32), 0, None).sum(1), np.ones(n) / n, "same")
+    see = np.lib.stride_tricks.sliding_window_view
+    lo, hi = np.pad(ink, r, constant_values=np.inf), np.pad(ink, r, constant_values=-np.inf)
+    low, high = see(lo, r + 1).min(1), see(hi, r + 1).max(1)  # [:h] looks up, [r:] looks down
+    peak = np.minimum(high[:h], high[r:])
     cuts = []
-    for i in range(h):
-        up, down = ink[max(0, i - r):i + 1], ink[i:i + r + 1]
-        peak = min(up.max(), down.max())
-        if peak > 0 and ink[i] <= min(up.min(), down.min()) and ink[i] < .25 * peak and (not cuts or i - cuts[-1] > r):
+    for i in np.flatnonzero((peak > 0) & (ink <= np.minimum(low[:h], low[r:])) & (ink < .25 * peak)):
+        if not cuts or i - cuts[-1] > r:
             cuts.append(i)
     gap = np.full((int(dpi // 15), w), paper, np.uint8)
     out = []
@@ -338,28 +344,30 @@ def _lines(found):
 eyes = None  # in the reader: (ask, told), pipes to the launcher, which runs the text recognition in a sandbox of its own
 
 
-def _see(names):
-    if not eyes:
-        r = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", READER, *names], capture_output=True, text=True, timeout=600)
-        return None if r.returncode else json.loads(r.stdout)
-    os.write(eyes[0], bytes([len(names)]))
-    return json.loads(eyes[1].readline())
+def _see(d, first, n):
+    """Start reading n pictures, first.png and on. Calling the result waits for the text."""
+    if eyes:
+        os.write(eyes[0], bytes([first + n - 1]))
+        return lambda: json.loads(eyes[1].readline())
+    p = subprocess.Popen(["/usr/bin/osascript", "-l", "JavaScript", "-e", READER, *[f"{d}/{first + k}.png" for k in range(n)]], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    return lambda: json.loads(p.communicate(timeout=600)[0] or "null")
 
 
 def recognise(pages):
-    """The text in pictures of pages (pypdfium2 pages), in order."""
-    out = []
-    for i in range(0, len(pages), 8):
-        with tempfile.TemporaryDirectory() if not eyes else contextlib.nullcontext(tempfile.gettempdir()) as d:  # readable only by this user, gone in seconds
-            names = []
-            for k, p in enumerate(pages[i:i + 8]):
+    """The text in pictures of pages (pypdfium2 pages), in order. The next eight are prepared while the last eight are being read."""
+    out, seen = [], None
+    with tempfile.TemporaryDirectory() if not eyes else contextlib.nullcontext(tempfile.gettempdir()) as d:  # readable only by this user, gone in seconds
+        for i in range(0, len(pages) + 8, 8):
+            first, some = i % 16, pages[i:i + 8]
+            for k, p in enumerate(some):
                 with PDFIUM:
                     scale = min(300 / 72, 4000 / max(p.get_size()))
                     picture = p.render(scale=scale, grayscale=True).to_numpy().copy()
-                names.append(f"{d}/{k}.png")
-                Path(names[-1]).write_bytes(_png(_clean(picture, scale * 72)))
-            seen = _see(names)
-        if seen is None:
-            raise ValueError("a scan, and text recognition failed on this Mac")
-        out += [AMOUNT.sub(lambda m: m[0].replace(".", ","), _lines(f or [])) for f in seen]
+                Path(f"{d}/{first + k}.png").write_bytes(_png(_clean(picture, scale * 72)))
+            if seen:
+                found = seen()
+                if found is None:
+                    raise ValueError("a scan, and text recognition failed on this Mac")
+                out += [AMOUNT.sub(lambda m: m[0].replace(".", ","), _lines(f or [])) for f in found]
+            seen = _see(d, first, len(some)) if some else None
     return out

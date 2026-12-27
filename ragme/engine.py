@@ -71,7 +71,7 @@ class Engine:
 
     def _post(self, n, path, body):
         c = UnixHTTP(RUN / f"{n}.sock")
-        if n == "chat":
+        if n == "chat" and path != "/tokenize":
             self.line = c
         c.request("POST", path, json.dumps(body), {"Content-Type": "application/json"})
         r = c.getresponse()
@@ -108,6 +108,16 @@ class Engine:
             out[x["index"]] = x["relevance_score"]
         c.close()
         return out
+
+    def wake(self):
+        """Load what the engines dropped while idle, all at once. Counting tokens needs the model, but leaves what it has read alone."""
+        def one(n):
+            try:
+                self._post(n, "/tokenize", {"content": "a"})[0].close()
+            except (OSError, http.client.HTTPException, RuntimeError):
+                pass  # the request itself will tell
+        for n in self.pids:
+            threading.Thread(target=one, args=(n,), daemon=True).start()
 
     def hurry(self):
         """A real request is here: drop whatever is being read ahead. What was read so far stays read."""
