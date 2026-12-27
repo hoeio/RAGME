@@ -93,6 +93,25 @@ Two ways a sandboxed process could freeze were found by repetition and removed:
 - Without access to macOS's notification service, which Python uses to set the time zone, 9 of 928 starts of the app's sandbox hung; with it, 0 of 928.
 - With refusals logged by macOS, 6 of 9,370 processes that tried to start forbidden programs froze, and 2 of 454 runs of the whole test file failed. With logging off, which refuses just the same: 0 of 9,370 and 0 of 477, then 0 of 18,980 and 0 of 756 with the final rules. Why macOS freezes them is not known.
 
+## Long documents, 26 and 27 December 2026
+
+The corpus has no long document, so these were made up for the purpose: a handbook of 164 pages (30 sites, 15 sections each) with a sheet of 20,000 rows, and a set in another style: a Word report in running prose, a contract as PDF, a messy expenses sheet of 2,860 rows. Code knows the right answers.
+
+| | Before | Now |
+|---|---|---|
+| Totals, highest, lists over the handbook and sheet | 0 of 4 | 15 of 15 on each of three handbooks new to the code when they were run (other figures, same layout; small changes followed) |
+| Report, contract and expenses (tuned on) | not measured | 18 of 18 |
+| The same report, asked in 17 other wordings (tuned on; 10 of the first 14 at first) | not measured | 17 of 17 |
+| Tasks in Do on these files | 0 of 3 | 6 of 6 |
+| Summary of the 24-project report | not measured | all 24 named; an earlier version guessed one status, see below |
+
+- Time on a busy Mac: 16 to 111 s for a question about a whole document, 306 s for one that needed all 450 sections, 4 to 9 s for a sheet, 2 to 3 minutes for the summary.
+- First reading of the 20,000-row sheet: 174 s before, 100 to 124 s now.
+- One answer each on two of these sets was marked wrong by the script only for its form ("Twelve" for 12); they are counted as right after reading them.
+- The summary once called a finished project "on hold" where the notes lacked its status. The notes now hold all 72 facts checked, but nothing in code would catch such a guess in words: figures are checked, words are not.
+- Real long documents have not been tried, and all of these are tidier than most.
+- The development set is unchanged: 123 of 123 questions and 18 of 18 documents word for word as before, and 27 of 27 tasks. The held-out set was not run.
+
 ## Development set (tuned on, so optimistic)
 
 Same system, 123 questions, 18 documents, 27 tasks: comprehension 100%, refusal 100%, Recall@5 91.9%, required items 97.9%, tasks 100%, citations 96.0%.

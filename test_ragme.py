@@ -409,6 +409,119 @@ def test_reader_limits():
     except OSError: pass
 
 
+def test_long_file_is_read_once():
+    d = T / "longread"; d.mkdir(); f = d / "long.md"; text = [f"## Part {i}\n\n" + f"The rent of unit {i} is due on the first day of the month. " * 14 for i in range(200)]
+    f.write_text("\n\n".join(text)); told = []
+    class Count(FakeEngine):
+        n, stop = 0, 10**9
+        def embed(self, texts):
+            if self.n >= self.stop: raise ConnectionError("gone")
+            self.n += len(texts); return super().embed(texts)
+    e = Count(); ix = I.Index(e, T / "long.db"); ix.add_folder(d); e.stop = 400
+    try: ix.sync(); assert False
+    except ConnectionError: pass
+    half, e.stop = e.n, 10**9; assert half and not ix.docs() and ix._q("SELECT count(*) FROM kept")[0][0]
+    ix = I.Index(e, T / "long.db"); ix.sync(lambda n, t, name: told.append(name)); full = e.n; assert any("%" in x for x in told), told
+    fresh = Count(); other = I.Index(fresh, T / "long2.db"); other.add_folder(d); other.sync()
+    assert full - half < fresh.n and full < fresh.n + 400 and not ix._q("SELECT count(*) FROM kept")[0][0]  # went on where it stopped
+    assert ix.docs() == other.docs() and ix._q("SELECT heading, label, text, vec FROM chunks") == other._q("SELECT heading, label, text, vec FROM chunks")
+    text[100] = "## Part 100\n\nThe rent of unit 100 has changed."; f.write_text("\n\n".join(text)); ix.sync()
+    assert e.n - full < 40 and "has changed" in "".join(p["text"] for p in ix.passages(str(f.resolve())))  # only what is new
+    e.stop = e.n + 300; f.write_text("\n\n".join(x.replace("rent", "fee") for x in text))
+    try: ix.sync(); assert False
+    except ConnectionError: pass
+    assert ix._q("SELECT count(*) FROM kept")[0][0]; ix.remove_folder(str(d.resolve())); assert not ix._q("SELECT count(*) FROM kept")[0][0]
+
+
+def test_whole_document():
+    """A scripted model: what counts is that every passage is looked at, that code does the sum, and that nothing goes missing unnoticed."""
+    d = T / "whole"; d.mkdir(); trees = [f"Tree{chr(65 + i // 26)}{chr(97 + i % 26)}" for i in range(60)]; cost = {t: 1000 + 37 * i for i, t in enumerate(trees)}
+    fill = "Contractors sign in at reception and leave a written report of what was done there. " * 9
+    (d / "book.md").write_text("\n\n".join(f"# Chapter {i + 1}: {t}\n\nRent at this site is USD {cost[t]:,} a year. {fill}\n\n## {i + 1}.1 Staff\n\nThere are {i + 3} guards. {fill}" for i, t in enumerate(trees)))
+    ix = I.Index(FakeEngine(), T / "whole.db"); ix.add_folder(d); ix.sync(); path = str((d / "book.md").resolve())
+    parts = ix.passages(path); assert A.size(parts) > A.LONG
+
+    class Model(FakeEngine):
+        sql, skip, lie, plan = "SELECT sum(value) FROM t1", 0, False, dict(places="many", fact="Rent of a site", name="site", value="rent", second="")
+        def __init__(self): super().__init__(); self.read, self.scored, self.said = [], 0, []
+        def rerank(self, q, t): self.scored += len(t); return [3.0 if "Rent" in x else -5.0 for x in t]
+        def ask(self, p, n=0, **kw):
+            self.said.append(p)
+            if "places:" in p: return json.dumps(self.plan)
+            if "Wanted:" in p:
+                got = re.findall(r"(?m)^\[(\d+)\] .*? > (?:Chapter \d+: )?(\w+)[^\n]*\n(?:(?!^\[\d)[\s\S])*?Rent at this site is USD ([\d,]+)", p); self.read += [g[1] for g in got]
+                if self.skip: self.skip -= 1; return "1 | x"
+                yes = {int(n): (t, "999,999" if self.lie and t == "TreeAc" else v) for n, t, v in got}; return "\n".join(f"{i} | x | " + ("yes | site = {} | rent = {}".format(*yes[i]) if i in yes else "no") for i in range(1, 1 + len(re.findall(r"(?m)^\[\d+\] ", p))))
+            if "consecutive passages" in p: return "\n".join(f"{n} | rent {v}" for n, v in re.findall(r"(?m)^\[(\d+)\](?:(?!^\[\d)[\s\S])*?USD ([\d,]+)", p)) + "\n1 | made-up 123456\n99 | nowhere\n2 | -"
+            return "The total is 1 [1]."
+        def chat(self, m, n=0, **kw): yield self.sql; return {"content": self.sql}
+    def go(e, q):
+        g, ev = A.study(e, ix, q, path), []
+        while True:
+            try: ev.append(next(g))
+            except StopIteration as s: return s.value, ev
+    e = Model(); got, ev = go(e, "What is the total rent of all sites?"); total = sum(cost.values())
+    assert e.scored == len(parts) and sorted(set(e.read)) == trees and str(total) in got["seen"][0]["text"], got
+    assert f"{total:,}" in got["text"] and "60 items" in got["note"] and "left out" not in got["note"]  # the model's own "1" is not let through
+    assert all(x["type"] == "status" for x in ev) and any("%" in x["text"] for x in ev)
+    e = Model(); e.skip = 1; assert str(total) in go(e, "total rent?")[0]["seen"][0]["text"]  # a stretch that failed is read again in halves
+    e = Model(); e.lie = True; got, _ = go(e, "total rent?"); assert str(total - cost["TreeAc"]) in got["seen"][0]["text"] and "1 could not be read reliably" in got["note"]
+    e = Model(); e.rerank = lambda q, t: [1.0] * len(t); got, _ = go(e, "total rent?"); assert str(total) in got["seen"][0]["text"] and "mixed in" not in got["note"]  # nothing stands clear: read on
+    e = Model(); e.plan = {**e.plan, "places": "one"}; assert go(e, "Who pays the total?")[0] == {}
+    e = Model(); e.sql = "DROP TABLE t1"; assert go(e, "total rent?")[0] is None
+    e = Model(); got, _ = go(e, "Summarise the book"); assert len(got["hits"]) == len(got["seen"]) >= 55 and "start to end" in got["note"]
+    assert not any("123456" in s["text"] for s in got["seen"]) and all(h["text"] in p["text"] for h, p in zip(got["hits"], got["hits"])) and sum(c.count("consecutive passages") for c in e.said) == len(A.stretches(parts, 5000))
+    got, _ = go(Model(), "Summarise chapter 7"); own = " ".join(h["text"] + h["heading"] for h in got["hits"]); assert "chapter 7, was read in full" in got["note"] and "TreeAg" in own and "TreeAi" not in own and A.size(got["hits"]) < 1500
+    g = A.study(Model(), ix, "total rent?", path); next(g); g.close()  # Stop
+    for q in ("What projects are late?", "Email Ann the projects that are late", "a mail listing late projects", "Which site costs most?", "overall number of guards"): assert A.WHOLE.search(q), q
+    for q in ("What is the address?", "Who signed it?", "What does clause 4 say?", "What was the reason?"): assert not A.WHOLE.search(q) and not A.MANY.search(q), q
+    # no headings, a table of contents, page numbers
+    page = lambda n, t: dict(id=n, name="x.pdf", path="x.pdf", label=f"p.{n}", heading="", text=t, date="")
+    pdf = [page(1, "Contents\nChapter 1 Rent\nChapter 2 Staff\nChapter 3 Water"), page(2, "Chapter 1 Rent\nA"), page(3, "B"), page(4, "Chapter 2 Staff\nC"), page(5, "D"), page(6, "E"), page(7, "Chapter 3 Water\nF")]
+    assert [p["id"] for p in A.part_of(pdf, "Summarise chapter 2")[0]] == [4, 5, 6, 7] and [p["id"] for p in A.part_of(pdf, "what do pages 3 to 5 say")[0]] == [3, 4, 5]
+    assert A.part_of(pdf, "Summarise chapter 9")[1] == "" and A.part_of(pdf, "Summarise it")[0] == pdf
+    assert [(p["heading"], p["id"]) for p in A.headed(pdf)] == [("", 1), ("Chapter 1 Rent", 2), ("Chapter 1 Rent", 3), ("Chapter 2 Staff", 4), ("Chapter 2 Staff", 5), ("Chapter 2 Staff", 6), ("Chapter 3 Water", 7)]
+    both = A.headed([page(1, "8 Staff\n8.7 Within 9 days.\n9 Audit\n9.7 Within 30 days."), page(2, "9.8 Costs.")])
+    assert [(p["heading"], p["text"][-8:]) for p in both] == [("8 Staff", " 9 days."), ("9 Audit", "30 days."), ("9 Audit", "8 Costs.")]  # two clauses on one page
+    t = A.Task(FakeEngine(), ix, "x"); t.long = False; assert "study_file" in t._execute("read_file", {"file": "book.md"}) and t.long  # from here on the tool is offered
+    # Do: a total from a few passages of a long file is turned back once, by code
+    class Doer(Model):
+        turns = [("calculate", {"expression": "1+1"}), ("study_file", {"file": "book.md", "question": "total rent?"}), None, None]
+        def chat(self, m, n=0, **kw):
+            if "tools" not in kw: return (yield from Model.chat(self, m, n))
+            self.offered = [x["function"]["name"] for x in kw["tools"]]; x = self.turns[0]; self.turns = self.turns[1:]; yield ""
+            return {"role": "assistant", "content": "" if x else "DONE", "tool_calls": [{"id": "1", "function": {"name": x[0], "arguments": json.dumps(x[1])}}] if x else []}
+    e = Doer(); t = A.Task(e, ix, "What is the total rent of all sites in book.md?"); ev = [x for x in t.run() if x["type"] == "step"]
+    assert "study_file" in e.offered and "gone through" in ev[0]["result"] and str(total) in ev[1]["result"] + t.seen, ev
+    t = A.Task(Model(), ix, "x"); g = t._study({"file": "book.md", "question": "total rent?"})
+    while True:
+        try: next(g)
+        except StopIteration as s: assert str(total) in s.value and "60 items" in s.value; break
+
+
+def test_tables():
+    from ragme.tables import Tables, number
+    assert [number(x) for x in ("1,200", "$5.50", "(300)", "-4", "12%", "007", "PO-1", "2026-01-05", "0", "0.5")] == [1200, 5.5, -300, -4, 12, None, None, None, 0, 0.5]
+    rows = [["Order", "Site", "Total USD"], ["PO-1", "Cedar", "1,000"], ["PO-2", "Oak", "250.5"], ["PO-3", "cedar", "300"], ["Subtotal", "", "1550.5"], ["Total", "", "1550.5"], ["Subtotal month 2", "", "9"], ["Total Energy", "Oak", "0"]]
+    from openpyxl import Workbook
+    w = Workbook(); w.active.title = "Orders"; w.active.append(["Orders of 2026", None, None]); w.active.append([])
+    for r in rows: w.active.append(r)
+    b = w.create_sheet("People"); b.append(["Name", "Site"]); b.append(["Pell | Co", "Oak"]); b.append(["Ann", "Cedar"]); w.save(T / "tab.xlsx")
+    t = Tables.load(I.parse(T / "tab.xlsx"))
+    assert t.sheets[0]["columns"] == [("order_", "TEXT"), ("site", "TEXT"), ("total_usd", "REAL")] and t.sheets[0]["rows"] == 4 and t.sheets[0]["totals"] == 3, t.sheets
+    assert t.run("SELECT sum(total_usd) FROM t1 WHERE site = 'CEDAR'")[1] == [(1300,)] and "3 total rows of Orders left out" in t.notes()
+    assert t.run("```sql\nSELECT p.name FROM t2 p JOIN t1 o ON o.site = p.site GROUP BY 1;\n```")[1] == [("Ann",), ("Pell / Co",)]
+    assert t.run("SELECT name, site FROM t2")[1][0] == ("Pell / Co", "Oak")  # a bar in a cell shifts nothing
+    assert "Cedar" in t.outline() and "t2" in t.outline()
+    n = Tables.load([("", "| 5 | 6 |\n| 7 | n/a |\n| 1 | 2 |\n| 1 | 2 |\n| 1 | 2 |\n| 1 | 2 |")]); assert n.rows == 6 and n.run("SELECT sum(column_2) FROM t1")[1] == [(14,)] and "1 cell" in n.notes()[0]
+    n = Tables(); n.add("x", [["site", "limit"], ["Oak", "3 days"], ["Elm", "1"], ["Fir", "21 days"]]); assert n.run("SELECT site FROM t1 WHERE limit_in_days < 20")[1] == [("Oak",), ("Elm",)], n.sheets
+    for bad in ("DROP TABLE t1", "INSERT INTO t1 VALUES(1,2,3)", f"ATTACH '{T}/x.db' AS x", "PRAGMA user_version", "SELECT 1; SELECT 2", "SELECT load_extension('x')", "SELECT zeroblob(900000000)",
+                "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM r) SELECT max(n) FROM r", "", "VACUUM"):
+        try: t.run(bad); raise AssertionError(bad)
+        except ValueError: pass
+    assert t.rows == 6 and not (T / "x.db").exists()
+
+
 def test_review_does_not_replace_the_answer():
     d, ix = setup("review"); said = iter(["The rent is USD 500, due monthly.", "DONE"])
     class E(FakeEngine):

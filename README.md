@@ -37,6 +37,7 @@ Reads `.md .txt .eml .html .csv .tsv .docx .xlsx .pptx .pdf .odt`, the old `.doc
 Files it cannot read (locked, damaged, Word 95, not in English) are listed under Documents, never skipped silently.
 **Check figures from a scan against the page:** in poor or tightly set print a digit, comma or point can be misread. The source card says when a passage came from a scan.
 
+- **Long documents.** For a total, a highest or lowest, a count, a complete list or a summary, RAGME goes through the whole document instead of its closest passages, shows how far it is, and can be stopped. Code works out the figure. "Chapter 13" or "pages 10 to 20" is read in full. Totals over a spreadsheet are worked out over every row. A line under the answer says what was checked, and warns when something could not be read.
 - **Where to look.** The button beside Send limits a request to chosen folders or documents. Nothing else is searched or read, and if the answer is not there RAGME says so.
 - **Revise.** After a document is written, say what to change: "shorten the second paragraph", "rewrite it for the board". Untouched parts keep their words and citations, changes are marked in blue where they were made, and each changed part has its own Undo. Every version is a new file. "Revise this" picks up an earlier one.
 - **History.** Finished requests are kept on this Mac and survive a reload. A saved answer keeps the passages it quotes, even after you remove their folder, until you delete it under History.
@@ -46,7 +47,7 @@ While RAGME works, the Sources panel shows it: a map of the documents each searc
 Then every citation gets its exact quote and the grounds that decided it, such as "Passage contains 12 May" or "Closest in meaning". These come from the code that matches sentences to passages, not from the model.
 Click a citation number, a document on the map or a card to light up all three. Edited files are picked up when you return to the window.
 
-**How long it takes** on an M4 Pro, in 28 requests: a quick answer 2 to 3 seconds, an answer that takes a second look 12 to 21, a document 12 to 27, a task 10 to 32. The text starts to appear earlier. If you pause while typing the first question of a conversation, its answer starts almost at once.
+**How long it takes** on an M4 Pro, in 28 requests: a quick answer 2 to 3 seconds, an answer that takes a second look 12 to 21, a document 12 to 27, a task 10 to 32. The text starts to appear earlier. A question about the whole of a 160-page document took 40 seconds to 2 minutes on a busy Mac, and 5 where nearly every page counts, a summary of 40 pages 2 to 3 minutes, a total over a spreadsheet 5 to 8 seconds. If you pause while typing the first question of a conversation, its answer starts almost at once.
 
 ## What is enforced by code, not by asking the model
 
@@ -58,6 +59,8 @@ Click a citation number, a document on the map or a card to light up all three. 
 - **No invented facts in files.** Dates, amounts and addresses that appear in neither your request nor the documents are rejected; figures still unexplained after two tries are flagged. Blanks such as `[Your Name]` are pointed out under the file.
 - **No false "done".** If a step failed, the app says so even when the model claims success.
 - **Only your folders.** Paths outside them, links and `..` are refused.
+
+**Long documents, what to check.** The figures an answer rests on are each found in the passage they come from, but an item can still be missed: compare the number of items under the answer with what you expect. In a table of a summary, a cell without a citation number is worth a look. Totals across several files are not added up, and a file over 50 MB is not read.
 
 **What this cannot do.** A program already running under your account can read your documents without RAGME. No filter finds every planted order, and white or tiny text in a PDF is not detected: check a flagged document, and any address, before you act on it. Your index and history are not encrypted, so turn on FileVault in case the Mac is lost.
 
@@ -71,6 +74,12 @@ Click a citation number, a document on the map or a card to light up all three. 
 - **Files that never end:** a 5 KB workbook could keep RAGME reading without end. Reading now has limits.
 - **Signed updates** that cannot be swapped or rolled back.
 - Formulas and web pictures in files RAGME writes do nothing.
+
+**Long documents**
+- **Read as a whole when the question needs it.** Before, a total or a complete list from a long document rested on a few passages, and nothing said so: 0 of 4 such questions came out right.
+- **Spreadsheet totals** over every row, without the total rows already in the sheet.
+- **First reading** shows its progress inside a large file and continues after an interruption. An edited file is read again only where it changed.
+- **In Do** as well: a task about the whole of a long file goes through it first. Before, a total or list was made from the few passages at hand.
 
 **Changed:** the index is built again once, by itself. Hidden folders and most of the Library folder can no longer be shared.
 

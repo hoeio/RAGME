@@ -261,11 +261,12 @@ function fileCard(f){const d=el("div","file"),r=el("div","row"),n=base(f.path);i
 function fold(cls,title,lines){const d=el("details",cls);d.append(el("summary","",title),...lines.map(x=>el("div","",x)));return d}
 
 const waits={"Not in the closest passages, looking further":"Not in the closest passages. Looking further, about 40 seconds","Checking this against more documents":"Draft. Checking it against more documents"};
-const did={find_files:"Looked for files",search_documents:"Searched documents",read_file:"Read a file",calculate:"Calculated",create_file:"Created a file",draft_email:"Drafted an email",create_event:"Created a calendar event",move_file:"Moved a file",delete_file:"Moved a file to the Trash"};
+const did={find_files:"Looked for files",search_documents:"Searched documents",read_file:"Read a file",study_file:"Went through a whole document",calculate:"Calculated",create_file:"Created a file",draft_email:"Drafted an email",create_event:"Created a calendar event",move_file:"Moved a file",delete_file:"Moved a file to the Trash"};
 // one finished turn, just now or from the history
 function finish(mode,e,{turn,box,st,ev,text:asked,scope:where}){const text=e.text||"",steps=(e.steps||[]).map(x=>x.tool=="approval"?x.result:(did[x.tool]||x.tool)+(x.result.startsWith("Error")?": "+x.result:""));md(box,text);
  const mine=mode=="write"&&!e.refused&&e.turn?{turn:e.turn,name:base(e.file).replace(/\.docx$/,""),undone:new Set}:null,pen=mine&&e.parts?.some(p=>p.old!=null);if(ev)settle(ev,e);if(pen)sheet(turn,box,e,mine,ev,where);const names=new Set((e.sources||[]).filter(x=>x.used).map(x=>x.path)).size;
  if(names)st.append(btn("link","From "+plural(names,"document"),()=>show(null,box)));else if(e.sources?.length)st.append(btn("link","See the closest passages",()=>show(null,box)));else st.remove();if(mode=="write"&&st.isConnected)turn.append(st);
+ if(e.note)turn.append(el("div","st",e.note)); // how much of a long document was read
  if(steps.length)turn.append(fold("",plural(steps.length,"step"),steps));
  if(e.changes?.length&&!e.parts){const d=fold("diff","What changed",e.changes.map(([k,x])=>(k=="+"?"+  ":"−  ")+x.replace(/\*\*/g,"")));[...d.querySelectorAll("div")].forEach((x,i)=>x.classList.toggle("new",e.changes[i][0]=="+"));turn.append(d)}
  if(e.issues?.length)turn.append(fold("check",`Check ${plural(e.issues.length,"point")} before relying on this`,e.issues.map(i=>i.text.replace(/\s*\[\d+\]/g,"")+" ("+i.why+")")));

@@ -9,6 +9,7 @@ from .reader import KINDS, LEGACY, MAX_UNZIP, foreign, nfc
 MAX_BYTES, MAX_TEXT = 50_000_000, 60_000_000
 CHUNK_TOKENS = 230
 DIM = 1024
+BIG_TABLE = 300  # passages: from here a sheet gets one vector for each, not several. Its rows are found by their words
 DENSE = 10  # passages the vector search hands to the reranker
 
 
@@ -164,6 +165,7 @@ class Index:
             CREATE TABLE IF NOT EXISTS docs(id INTEGER PRIMARY KEY, path TEXT UNIQUE, mtime REAL, size INT, error TEXT, date TEXT, warn TEXT);
             CREATE TABLE IF NOT EXISTS chunks(id INTEGER PRIMARY KEY, doc INT REFERENCES docs(id) ON DELETE CASCADE,
                 heading TEXT, label TEXT, text TEXT, vec BLOB);  -- vec: one or more float16 vectors
+            CREATE TABLE IF NOT EXISTS kept(path TEXT, heading TEXT, text TEXT, vec BLOB);  -- a long file's passages so far, until all are done
             CREATE INDEX IF NOT EXISTS chunk_doc ON chunks(doc);
             CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(body, tokenize="unicode61 tokenchars '_'");""")
         with self.db:  # files an earlier version could not read: try them again
@@ -228,6 +230,9 @@ class Index:
     def remove_folder(self, path):
         with self.lock, self.db:
             self.db.execute("DELETE FROM folders WHERE path=?", (path,))
+            for (p,) in self.db.execute("SELECT DISTINCT path FROM kept").fetchall():
+                if not self._shared(p):
+                    self.db.execute("DELETE FROM kept WHERE path=?", (p,))
             for doc, p in self.db.execute("SELECT id, path FROM docs").fetchall():
                 if not self._shared(p):
                     self._drop(doc)
@@ -265,19 +270,23 @@ class Index:
                 if p not in found:
                     with self.lock, self.db:
                         self._drop(i)
+            for (p,) in self._q("SELECT DISTINCT path FROM kept"):
+                if p not in found:
+                    with self.lock, self.db:
+                        self.db.execute("DELETE FROM kept WHERE path=?", (p,))
             todo = [p for p in found if have.get(p, (0, None))[1] != found[p]]
             for n, p in enumerate(todo):
                 if not self._shared(p):
                     continue
                 progress(n, len(todo), Path(p).name)
-                self._index(p, *found[p])
+                self._index(p, *found[p], lambda part: progress(n, len(todo), f"{Path(p).name}, {part:.0%}"))
                 if n % 50 == 49:
                     self._load()
             self._load()
             progress(len(todo), len(todo), "")
             return len(todo)
 
-    def _index(self, path, mtime, size):
+    def _index(self, path, mtime, size, tell=lambda part: None):
         name, err, chunks, full, vecs, date, warn = nfc(Path(path).stem), None, [], [], [], "", ""
         try:
             parts, warn = read(path)
@@ -285,11 +294,27 @@ class Index:
             # the document's opening line lets keyword search match a mid-document passage by its subject
             lead = re.sub(r"[#|\s]+", " ", chunks[0][0] + " " + chunks[0][2])[:160].strip()
             full = [f"{name} | {lead} | {h}\n{t}" for h, _, t in chunks]
-            units = [(k, f"{name} | {h}\n{p}"[:2400]) for k, (h, _, t) in enumerate(chunks) for p in pieces(t)]
-            vecs = [[] for _ in chunks]
-            for i in range(0, len(units), 16):
-                for (k, _), v in zip(units[i:i + 16], self.engine.embed([u for _, u in units[i:i + 16]])):
-                    vecs[k].append(v)
+            # what an earlier version of this file, or an interrupted reading of it, already has need not be worked out again
+            had = {(h, t): v for h, t, v in self._q("SELECT heading, text, vec FROM chunks WHERE doc=(SELECT id FROM docs WHERE path=?) UNION ALL SELECT heading, text, vec FROM kept WHERE path=?", (path, path))}
+            vecs, new = [had.get((h, t)) for h, _, t in chunks], []
+            few = len(chunks) > BIG_TABLE
+            for i in [i for i, v in enumerate(vecs) if v is None]:
+                new.append((i, [t] if few and (t := chunks[i][2]).startswith("|") else pieces(chunks[i][2])))
+            for i in range(0, len(new), 64):
+                units = [(k, f"{name} | {chunks[k][0]}\n{p}"[:2400]) for k, ps in new[i:i + 64] for p in ps]
+                got = {}
+                for j in range(0, len(units), 16):
+                    for (k, _), v in zip(units[j:j + 16], self.engine.embed([u for _, u in units[j:j + 16]])):
+                        got.setdefault(k, []).append(v)
+                for k, v in got.items():
+                    v = np.asarray(v, np.float32).reshape(-1, DIM)
+                    vecs[k] = (v / np.linalg.norm(v, axis=1, keepdims=True)).astype(np.float16).tobytes()
+                if len(new) > 64:
+                    with self.lock, self.db:
+                        if not self._shared(path):
+                            break
+                        self.db.executemany("INSERT INTO kept VALUES(?,?,?,?)", [(path, chunks[k][0], chunks[k][2], vecs[k]) for k in got])
+                    tell(min(1, (i + 64) / len(new)))
         except OSError as e:
             if isinstance(e, ConnectionError):
                 raise  # the model process is gone: stop, and retry these files next time
@@ -297,6 +322,7 @@ class Index:
         except Exception as e:  # one bad file must not stop the folder
             err, chunks = str(e)[:200] or type(e).__name__, []
         with self.lock, self.db:
+            self.db.execute("DELETE FROM kept WHERE path=?", (path,))
             if not self._shared(path):
                 return  # its folder was removed while this file was being read
             for (old,) in self.db.execute("SELECT id FROM docs WHERE path=?", (path,)).fetchall():
@@ -304,9 +330,8 @@ class Index:
             doc = self.db.execute("INSERT INTO docs(path,mtime,size,error,date,warn) VALUES(?,?,?,?,?,?)",
                                   (path, mtime, size, err, date, warn)).lastrowid
             for (h, l, t), f, v in zip(chunks, full, vecs):
-                v = np.asarray(v, np.float32).reshape(-1, DIM)
                 cid = self.db.execute("INSERT INTO chunks(doc,heading,label,text,vec) VALUES(?,?,?,?,?)",
-                                      (doc, h, l, t, (v / np.linalg.norm(v, axis=1, keepdims=True)).astype(np.float16).tobytes())).lastrowid
+                                      (doc, h, l, t, v)).lastrowid
                 self.db.execute("INSERT INTO fts(rowid,body) VALUES(?,?)", (cid, " ".join(terms(f))))
 
     def docs(self):

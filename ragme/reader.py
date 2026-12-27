@@ -46,7 +46,7 @@ def disarmed(text):
 
 # ---------- parsing: every parser takes an open file and returns [(page_or_sheet_label, text)] ----------
 def _rows(rows):
-    return "\n".join("| " + " | ".join(("" if c is None else str(c)).replace("\n", " ").strip() for c in r) + " |"
+    return "\n".join("| " + " | ".join(("" if c is None else str(c)).replace("\n", " ").replace(" | ", " / ").strip() for c in r) + " |"
                      for r in rows if any(c not in (None, "") for c in r))
 
 
