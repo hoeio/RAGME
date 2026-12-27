@@ -9,6 +9,7 @@ A.TEMPLATE = T / "template"  # never the user's own
 
 class FakeEngine:
     """Plays back scripted tool calls, standing in for a model that misbehaves."""
+    cut = False
     def __init__(self, *calls, pick=""): self.calls, self.pick = list(calls), pick
     def embed(self, texts): return [[1.0, 0.5] + [0.0] * 1022 for _ in texts]
     def ask(self, prompt, max_tokens=0, **kw): return self.pick or prompt  # by default agrees with every file it is shown
@@ -508,6 +509,39 @@ def test_whole_document():
     while True:
         try: next(g)
         except StopIteration as s: assert str(total) in s.value and "60 items" in s.value; break
+
+
+def test_dates_in_words_can_be_asked_for():
+    assert all(A.LIMIT.fullmatch(x) or A.day(x) for x in ("1 January 2032", "June 2029", "USD 9,000", "30 days", "2029", "5%")) and not any(A.LIMIT.fullmatch(x) or A.day(x) for x in ("", "2025 budget", "planned end date", "limit in days"))
+    from ragme.tables import Tables, day
+    assert [day(x) for x in ("17 March 2028", "March 17, 2028", "3rd of Sept. 2027", "March 2028", "2028", "Marked 2028", "17 March 5 2028", "12 rows", "")] == ["2028-03-17", "2028-03-17", "2027-09-03", "2028-03", None, None, None, None, None]
+    t = Tables(); t.add("x", [["name", "ends"], ["Oak", "17 March 2028"], ["Elm", "2 May 2027"], ["Fir", "9 June 2028"]])
+    assert t.run("SELECT name, ends FROM t1 WHERE ends_date LIKE '2028-%'")[1] == [("Oak", "17 March 2028"), ("Fir", "9 June 2028")], t.sheets
+    class Model(FakeEngine):
+        def __init__(self, *say): super().__init__(); self.say, self.seen = list(say), []
+        def chat(self, m, n=0, **kw): self.seen.append(m[-1]["content"]); yield self.say.pop(0)
+    wrong, right = "SELECT name FROM t1 WHERE ends = '2028'", "SELECT name FROM t1 WHERE ends_date LIKE '2028-%'"
+    m = Model(wrong, right); assert A.worked_out(m, t, "ends in 2028?")[1] == [("Oak",), ("Fir",)] and "ends_date" in m.seen[0] and "No row fits" in m.seen[1]
+    none = "SELECT count(*) FROM t1 WHERE ends = '2040'"; m = Model(none, none); assert A.worked_out(m, t, "how many end in 2040?")[1] == [(0,)] and not m.say  # said twice, it stands
+    m = Model(wrong, wrong); assert A.worked_out(m, t, "x") is None
+    e = FakeEngine(pick="There are 4 names, including Site 4 [1]."); rows = [(f"Site {i}",) for i in range(5)]; assert A.told(e, "which?", (["name"], rows, "")).startswith("There are 5 names")
+    assert "more than 200" in A.told(e, "which?", (["name"], rows * 41, ""))
+
+
+def test_a_cut_off_document_says_so():
+    assert A.ended("# A\n\nOne is done [1]. Two is ha") == "# A\n\nOne is done [1]." and A.ended("# A\n\nOne [1].\n\n## Risks\n\nThe") == "# A\n\nOne [1]."
+    assert A.ended("T\n| a | b |\n| --- | --- |\n| 1 | 2 |\n| 3 |") == "T\n| a | b |\n| --- | --- |\n| 1 | 2 |" and A.ended("| a | b |\n| 1 | 2 |") == "| a | b |\n| 1 | 2 |"
+    d, ix = setup("cut")
+    class Long(FakeEngine):
+        text, cut = "# Notice\n\nThe daily allowance is USD 50 [1]. It is also", True
+        def ask(self, p, n=0, **kw): return "allowance"
+        def rerank(self, q, t): return [2.0] * len(t)
+        def chat(self, m, n=0, **kw): yield self.text
+    e = list(A.write(Long(), ix, "Write a notice on the allowance"))[-1]; assert e["text"].rstrip("12].").endswith("USD 50 [") and "also" not in e["text"] and A.CLIPPED in e["note"], e
+    ok = Long(); ok.cut, ok.text = False, "# Notice\n\nThe daily allowance is USD 50 [1]."; e = list(A.write(ok, ix, "Write a notice on the allowance"))[-1]; assert e["note"] == "", e
+    edit = Long(); edit.text = "<<2>>\nThe daily allow"
+    try: list(A.revise(edit, ix, "Make it longer", e)); assert False  # half a block must not replace a whole one
+    except ValueError as x: assert "one part at a time" in str(x), x
 
 
 def test_tables():

@@ -7,7 +7,7 @@ import numpy as np
 from .engine import HOME
 from .index import MAX_UNZIP, foreign, nfc, parse, terms, tokens
 from .reader import UNSEEN, disarmed
-from .tables import Tables
+from .tables import ROWS, Tables, day
 
 REFUSAL = "I couldn't find this in your documents."
 TIMELY = re.compile(r"\b(?:current(?:ly)?|latest|now|as of|still|up[- ]to[- ]date|chang(?:e|ed)|moved|delay(?:ed)?|postponed|pushed back|revised)\b", re.I)  # a stale answer is a wrong answer
@@ -371,6 +371,9 @@ def by_passage(n, line):
     return "root ::= " + " ".join(f'("{i} | " {line} "\\n")' + ("{1,3}" if line == "item" else "") for i in range(1, n + 1)) + "\nshort ::= [^|\\n]{1,70}\n"
 
 
+LIMIT = re.compile(r"\W*(?:(?:USD|EUR|GBP|[$€£])\s*)?\d[\d,.]*\s*(?:%|percent|thousand|million|hours?|days?|weeks?|months?|years?)?", re.I)
+
+
 def ITEMS_FORM(n, names):
     """Each value behind its own name: without them the model mixes up the columns."""
     return by_passage(n, "item") + 'item ::= short " | " ("no" | "yes" ' + " ".join(f'" | {w} = " short' for w in names) + ")"
@@ -507,14 +510,20 @@ def worked_out(engine, tables, request, hint=""):
              "- Select the name as well as the figure. For a highest or lowest, order by the figure and LIMIT 5, the answer first.\n"
              "- A total, count or average is one row, without LIMIT or GROUP BY. That includes an average \"per site\" when each row is one site.\n"
              "- Compare words with LIKE '%word%', numbers with = < >.\n- For a list, select every matching row, with the columns the condition is about.\n"
-             f"- Use the column names and values exactly as given.\n{hint}Output only the statement. If these tables cannot answer the question, output only NONE."}]
+             "- Use the column names and values exactly as given.\n" + (f"- To compare dates use {', '.join(days)}, written YYYY-MM-DD: LIKE '2027-%' for a year, < and > for before and after. Show the date as worded.\n" if (days := [c for s in tables.sheets[:12] for c in s["dates"]]) else "") +
+             f"{hint}Output only the statement. If these tables cannot answer the question, output only NONE."}]
+    checked = False
     for _ in range(3):
         sql = "".join(engine.chat(msgs, 2600, think=True)).strip()
         if sql.upper().startswith("NONE"):
             return None
         try:
             cols, rows = tables.run(sql)
-            return (cols, rows, sql) if any(v is not None for r in rows for v in r) else None
+            if any(v for r in rows for v in r) or checked:
+                return (cols, rows, sql) if any(v is not None for r in rows for v in r) else None
+            checked = True  # nothing, or a count of 0: more often a condition that is written differently than the cells
+            msgs += [{"role": "assistant", "content": sql}, {"role": "user", "content": "No row fits that. Compare the condition with how the values are written above. "
+                      "If it cannot fit them as written, output only the corrected statement. If there really is no such row, output the same statement again."}]
         except ValueError as e:
             msgs += [{"role": "assistant", "content": sql}, {"role": "user", "content": f"SQLite says: {e}. The columns are: " +
                       "; ".join(f"{s['table']}: {', '.join(c for c, _ in s['columns'])}" for s in tables.sheets[:12]) + ". Output only the corrected statement."}]
@@ -529,11 +538,14 @@ def grid(cols, rows, most=100):
 def told(engine, request, got):
     """The result in words. A figure that is not in it is not let through: then the result stands for itself."""
     cols, rows, _ = got
+    many = str(len(rows)) if len(rows) <= ROWS else f"more than {ROWS}"
     text = engine.ask(f"A program worked out the answer to a question from a whole document.\nQuestion: {request}\nResult [1]:\n{disarmed(grid(cols, rows, 40))}\n\n"
                       "Give the answer in one or two plain English sentences and put [1] after each. Copy names and figures exactly, with thousands separators. "
-                      "Calculate nothing yourself. Do not mention the program, the result or its columns. " + ("The rows are shown below your answer: say how many there are and name only the first few." if len(rows) > 3 else "Mention every row."), 300)
+                      "Calculate nothing yourself. Do not mention the program, the result or its columns. " + (f"The rows are shown below your answer. There are {many}: say so, and name only the first few." if len(rows) > 3 else "Mention every row."), 300)
     text = "\n".join(l for l in text.splitlines() if not l.startswith("|")).strip()
-    fine = numbers(text) - ({str(len(rows))} if len(rows) > 3 else set()) <= numbers(grid(cols, rows, 10**6) + " " + request) and "[1]" in text
+    if len(rows) > 3:  # the model miscounts
+        text = re.sub(r"^(There (?:are|were) )(?:\d+|more than \d+)\b", rf"\g<1>{many}", text)
+    fine = numbers(text) - (numbers(many) if len(rows) > 3 else set()) <= numbers(grid(cols, rows, 10**6) + " " + request) and "[1]" in text
     return text if fine else "This is the result [1]." if len(rows) > 3 else "The result is " + "; ".join(", ".join(f"{c}: {v:,}" if isinstance(v, (int, float)) else f"{c}: {v}" for c, v in zip(cols, r)) for r in rows) + " [1]."
 
 
@@ -634,6 +646,8 @@ def study(engine, index, request, path):
         fact, value = fact.replace(m[1], "a person"), "person " + value[m.end():]
     if re.match(r"(?:number|count)\b", value) and re.search(r"\bhow many\b", request, re.I):  # counting is for code: note what makes it count
         value = "the words that show it"
+    if day(second) or LIMIT.fullmatch(second):  # "after 1 January 2032": the question's own limit, which no item states
+        second = ""
     if plan["places"] != "many":
         return {}
     items, read, lost = yield from items_in(engine, mine, fact, item, value, second)
@@ -695,7 +709,7 @@ def ask(engine, index, question, history=()):
     hits = first_look(index, query)
     yield {"type": "status", "text": f"Reading {len({h['path'] for h in hits})} documents"}
     yield found(hits)
-    text, why, note = "", [], ""
+    text, why, note, engine.clipped = "", [], "", False
     if path := needs_whole(engine, index, query, hits):
         if got := (yield from study(engine, index, query, path)):
             yield found(got["hits"][:40])
@@ -704,7 +718,7 @@ def ask(engine, index, question, history=()):
                 yield {"type": "citing"}
                 text = fix_cites(engine, text, got["hits"], query, why)
                 yield {"type": "done", "refused": False, "text": text + ("\n\n" + got["grid"] if got["grid"] else ""), "issues": verify(text, got["hits"], query),
-                       "sources": source_list(got["hits"], text), "claims": why, "note": got["note"]}
+                       "sources": source_list(got["hits"], text), "claims": why, "note": f"{got['note']} {CLIPPED * engine.clipped}".strip()}
                 return
         note = "" if got == {} and not re.search(r"\b(?:total|all|every|list|how many|average)\b", query, re.I) else f"{called(Path(path).name)} is long, and only its closest passages were read. A total, count or list may be incomplete."
     if hits:
@@ -733,7 +747,7 @@ def ask(engine, index, question, history=()):
                "issues": [], "sources": source_list(hits, related), "note": note}
     else:
         yield {"type": "done", "refused": False, "text": text, "issues": verify(text, hits, query),
-               "sources": source_list(hits, text), "claims": why, "note": note}
+               "sources": source_list(hits, text), "claims": why, "note": f"{note} {CLIPPED * engine.clipped}".strip()}
 
 
 def budget(hits, limit):
@@ -831,10 +845,26 @@ def _answer(engine, query, hits, think=False, fix=None, draft=""):
             continue  # hold back until we know this is not a refusal
         yield {"type": "token", "text": text if held else t, "restart": held}
         held = False
-    return untex(split_cites(text))
+    engine.clipped = engine.cut
+    return untex(split_cites(ended(text) if engine.cut else text))
 
 
 # ---------- Write ----------
+CLIPPED = "This reached the length limit, so its end is missing. Ask for one part at a time, or for a shorter version."
+
+
+def ended(text):
+    """A text that was cut off, without the sentence or table row it broke off in."""
+    lines = text.rstrip().split("\n")
+    if not lines[-1].lstrip().startswith("|"):
+        lines[-1] = (re.match(r".*[.!?](?:\s*\[\d+\])*(?=\s|$)", lines[-1]) or [""])[0]
+    elif not lines[-1].rstrip().endswith("|") or lines[-1].count("|") < lines[-2:][0].count("|"):
+        lines.pop()
+    while lines and (not lines[-1].strip() or re.match(r"\s*#", lines[-1])):  # nor a heading with nothing under it
+        lines.pop()
+    return "\n".join(lines) or text
+
+
 def gather(engine, index, instruction, k=10, n=4):
     """Yields what each search finds; returns the passages."""
     def queries():  # the first search does not wait for the plan
@@ -936,9 +966,11 @@ def write(engine, index, instruction):
     msgs = [{"role": "system", "content": WRITE_SYSTEM}, {"role": "user", "content": f"Today: {today()}\n\n{context(seen)}\n\nWrite: {instruction}" +
              ("\n\nThe sources are notes on one whole document, in its order. Cover all of its chapters or subjects by name, none left out; a table may hold them. State only what the notes state: where they say nothing about a subject, leave that out and do not guess." if seen is not hits else "")}]
     text, why = "", []
-    for t in engine.chat(msgs, 1800):
+    for t in engine.chat(msgs, 2600):
         text += t
         yield {"type": "token", "text": t}
+    if engine.cut:
+        text, note = ended(text), f"{note} {CLIPPED}".strip()
     text = untex(split_cites(text))
     if wrong := faults(text):
         yield {"type": "status", "text": f"Correcting {len(wrong)} sentence{'s' * (len(wrong) > 1)}"}
@@ -1061,7 +1093,7 @@ def changes(old, new):
 
 def revise(engine, index, instruction, prev):
     """Change a document written before. prev: its finished event. Always saved as a new file."""
-    hits, old, old_why = carried(prev["sources"], prev["text"], prev.get("claims") or [])
+    hits, old, old_why = carried(prev["sources"], prev["text"], prev.get("claims") or [], 5600 - max(0, tokens(prev["text"]) - 1800))
     asked = " ".join(filter(None, [prev.get("asked"), instruction]))
     yield {"type": "status", "text": "Reading the document again"}
     parts = blocks(old)
@@ -1080,11 +1112,16 @@ def revise(engine, index, instruction, prev):
     msgs = [{"role": "system", "content": REVISE_SYSTEM}, {"role": "user", "content":
             f"Today: {today()}\n\n{context(hits)}\n\nThe document, in blocks:\n\n{numbered(parts)}\n\nRequested change: {instruction}" + (f"\n({'; '.join(w + ' = ' + ', '.join(f'<<{n}>>' for n in ns) for w, ns in at)}. Change only that.)" if at else "")}]
     raw, whole = "", False
-    for t in ["\n".join(f"<<{n}>>\nDELETE" for _, ns in cut for n in ns)] if cut else engine.chat(msgs, 1800):
+    for t in ["\n".join(f"<<{n}>>\nDELETE" for _, ns in cut for n in ns)] if cut else engine.chat(msgs, 2600):
         raw += t
         if whole or re.match(r"\s*<<ALL>>\s*\S", raw):  # a whole new document is shown as it is written
             yield {"type": "token", "text": t if whole else re.sub(r"^\s*<<ALL>>\s*", "", raw), "restart": not whole}
             whole = True
+    note = ""
+    if not cut and engine.cut:
+        if not whole:  # a block that broke off must not take the place of a complete one
+            raise ValueError("That changes too much of the document at once. Ask for one part at a time.")
+        raw, note = ended(raw), CLIPPED
     raw = untex(split_cites(raw)).strip()
     edited, why = None if whole else apply_edits(parts, raw), []
     if edited is None:
@@ -1111,7 +1148,7 @@ def revise(engine, index, instruction, prev):
     changed = changes(old, text)
     if not changed:
         raise ValueError("That would leave the document as it is. Say what should be different.")
-    yield {**finished(text, hits, why, asked), "asked": asked, "changes": changed, "parts": compared(old, text, old_why, why, len(hits)), "revised": {"name": Path(prev["file"]).stem} if prev.get("file") else None}
+    yield {**finished(text, hits, why, asked), "asked": asked, "note": note, "changes": changed, "parts": compared(old, text, old_why, why, len(hits)), "revised": {"name": Path(prev["file"]).stem} if prev.get("file") else None}
 
 
 def compared(old, new, old_why, new_why, n):
@@ -1209,6 +1246,8 @@ def faults(text):
 
 def repair(engine, msgs, text, wrong, hits, asked=""):
     """Rewrite only the faulty sentences, and keep a rewrite only if it is provably no worse."""
+    if sum(tokens(m["content"]) for m in msgs) + tokens(text) > 10500:  # no room beside so long a document: the sentences stay flagged
+        return text
     reply = "".join(engine.chat(msgs + [{"role": "assistant", "content": text}, {"role": "user", "content":
         "Correct these sentences of your document, using only the sources. Keep every name, figure and date, and write for the same reader in the same voice.\n" +
         "\n".join(f'{i}. "{s.strip()}" ({why})' for i, (s, why) in enumerate(wrong, 1)) +

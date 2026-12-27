@@ -79,6 +79,8 @@ Click a citation number, a document on the map or a card to light up all three. 
 - **Read as a whole when the question needs it.** Before, a total or a complete list from a long document rested on a few passages, and nothing said so: 0 of 4 such questions came out right.
 - **Spreadsheet totals** over every row, without the total rows already in the sheet.
 - **First reading** shows its progress inside a large file and continues after an interruption. An edited file is read again only where it changed.
+- **Dates and limits** in such questions ("which leases end in 2028", "after 1 January 2032") are compared as dates by code, and a search that finds nothing is checked once more. Before, a list could come back with 6 of 10 items.
+- **A document that reaches its length limit** says so and ends at a whole sentence, and the limit is higher. Before, it just broke off.
 - **In Do** as well: a task about the whole of a long file goes through it first. Before, a total or list was made from the few passages at hand.
 
 **Changed:** the index is built again once, by itself. Hidden folders and most of the Library folder can no longer be shared.

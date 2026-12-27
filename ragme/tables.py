@@ -4,6 +4,16 @@ import re, sqlite3, time
 NUMBER = re.compile(r"\(?[-+]?\s*(?:(?:USD|EUR|GBP|[$€£])\s*)?[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*%?\)?")
 TOTAL = re.compile(r"(?:.{0,40}\b)?(?:sub[ -]?)?totals?:?", re.I)
 SECONDS, ROWS = 10, 200
+MONTH = {m: i for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split(), 1)}
+DAY = re.compile(r"(?:(\d{1,2})(?:st|nd|rd|th)?(?: of)? )?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?(?: (\d{1,2})(?:st|nd|rd|th)?)?,? ((?:19|20)\d\d)", re.I)
+
+
+def day(cell):
+    """"17 March 2028" as 2028-03-17 and "March 2028" as 2028-03, or None. As text, a year cannot be asked for and later is not greater."""
+    m = DAY.fullmatch(cell) if len(cell) <= 40 else None
+    if not m or m[1] and m[3]:
+        return None
+    return f"{m[4]}-{MONTH[m[2][:3].lower()]:02}" + (f"-{int(m[1] or m[3]):02}" if m[1] or m[3] else "")
 
 
 def number(cell):
@@ -77,10 +87,16 @@ class Tables:
             if kinds[-1] == "TEXT":  # as it stands in the sheet
                 for r, raw in zip(cells, kept):
                     r[i] = (raw[i] if i < len(raw) else "") or None
+        for i in range(width):  # dates in words get a column beside them that can be compared
+            days = [r[i] and kinds[i] == "TEXT" and day(r[i]) for r in cells]
+            if any(days) and sum(map(bool, days)) >= 0.8 * sum(r[i] is not None for r in cells):
+                cols.append(slug(f"{cols[i][:34]}_date", taken))
+                kinds.append("TEXT")
+                cells = [[*r, d or None] for r, d in zip(cells, days)]
         # without a declared type whole numbers stay whole
         self.db.execute(f"CREATE TABLE {name}({', '.join(c + (' TEXT COLLATE NOCASE' if k == 'TEXT' else '') for c, k in zip(cols, kinds))})")
-        self.db.executemany(f"INSERT INTO {name} VALUES({','.join('?' * width)})", cells)
-        self.sheets.append({"table": name, "title": title, "rows": len(kept), "totals": len(body) - len(kept), "columns": list(zip(cols, kinds)), "odd": odd})
+        self.db.executemany(f"INSERT INTO {name} VALUES({','.join('?' * len(cols))})", cells)
+        self.sheets.append({"table": name, "title": title, "rows": len(kept), "totals": len(body) - len(kept), "columns": list(zip(cols, kinds)), "odd": odd, "dates": cols[width:]})
 
     @property
     def rows(self):

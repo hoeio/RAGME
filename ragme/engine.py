@@ -41,6 +41,8 @@ class UnixHTTP(http.client.HTTPConnection):
 
 
 class Engine:
+    cut = False  # the last reply ended at its length limit
+
     def __init__(self, names=("chat", "embed", "rerank")):
         self.lock, self.known = threading.Lock(), {}
         self.turn, self.early, self.line = 0, False, None  # see hurry()
@@ -128,6 +130,7 @@ class Engine:
             self.hurry()
         with self.lock:  # one generation at a time keeps the Mac responsive
             self.early = early is not None
+            self.cut = self.cut and self.early
             if self.early and early != self.turn:
                 return
             c, r = self._post("chat", "/v1/chat/completions", body)
@@ -141,6 +144,8 @@ class Engine:
                     self.timings = ev.get("timings", getattr(self, "timings", None))
                     if not ev.get("choices"):
                         continue
+                    if early is None and (why := ev["choices"][0].get("finish_reason")):
+                        self.cut = why == "length"
                     d = ev["choices"][0].get("delta", {})
                     for tc in d.get("tool_calls") or []:
                         cur = calls.setdefault(tc["index"], {"id": "", "type": "function",
