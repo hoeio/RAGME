@@ -5,7 +5,7 @@
 An on-device assistant for macOS. It searches your documents, answers in English with the passage
 each claim rests on, writes English Word documents, and carries out file tasks. Nothing leaves the Mac.
 
-Current version: **1.0.1**. [What changed in each version](#versions). The film shows the real app with made-up documents; waiting is shortened.
+Current version: **1.0.2**. [What changed in each version](#versions). The film shows the real app, still in version 1.0.1, with made-up documents; waiting is shortened.
 
 ## Install
 
@@ -17,7 +17,7 @@ curl -fsSL https://github.com/hoeio/RAGME/releases/latest/download/install.sh | 
 
 It downloads about 5.6 GB once, then opens RAGME. Choose the folder it may read, and ask.
 Later, open **RAGME** from Spotlight. To update, quit RAGME and run `~/.local/share/ragme/install.sh`: your folders, index and models stay.
-From the version after 1.0.1 on, that copy checks each update against the key you already have and refuses one that is altered, unsigned or older. The first install has nothing to check against but GitHub itself.
+From 1.0.2 on, that copy checks each update against the key you already have and refuses one that is altered, unsigned or older. The first install has nothing to check against but GitHub itself.
 
 Needs a Mac with Apple Silicon (M1 or newer), macOS 14 or newer and 8 GB of free disk space. Built and measured on an M4 Pro with 24 GB (macOS 15.3); other Macs are untested.
 
@@ -66,7 +66,7 @@ Click a citation number, a document on the map or a card to light up all three. 
 
 ## Versions
 
-### Next
+### 1.0.2 (27 December 2026)
 
 **Safer**
 - **Separate sandboxes** for the app, the engines and each document being read. In 1.0.1 one sandbox held them all, and code that took over RAGME through a hostile file could have started another program outside it.
@@ -91,6 +91,8 @@ Click a citation number, a document on the map or a card to light up all three. 
 - Coming back to the window no longer loads the whole index again when nothing changed.
 
 **Changed:** the index is built again once, by itself. Hidden folders and most of the Library folder can no longer be shared.
+
+**Not measured again:** the quality scores below. They belong to 1.0.0. On the development set (123 questions, 18 documents, 27 tasks) answers and documents were word for word as before.
 
 ### 1.0.1 (26 December 2026)
 
