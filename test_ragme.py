@@ -753,9 +753,9 @@ def test_undo():
 def test_readme_shows_this_version():
     root = Path(__file__).parent; readme = (root / "README.md").read_text()
     v = re.search(r'^version = "(.+)"', (root / "pyproject.toml").read_text(), re.M)[1]
-    film = f"docs/demo/ragme-{v}.gif"
     assert f"Current version: **{v}**" in readme and f"\n### {v} (" in readme, "README: add this version"
-    assert film in readme.split("\n")[0] and (root / film).exists(), "run: node docs/demo/record.mjs"
+    films = [f"docs/demo/ragme-{x}.gif" for x in re.findall(r"(?m)^### (\d[\d.]*) \(", readme)[:2]]  # a new version is filmed after its release
+    assert any(f in readme.split("\n")[0] and (root / f).exists() for f in films), "run: node docs/demo/record.mjs"
 
 
 def test_nothing_is_worked_out_twice():

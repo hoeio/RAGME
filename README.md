@@ -133,7 +133,7 @@ The sample is small and the documents are made up, so expect less from messy rea
 ./ragme.sh eval/run.py dev            # search, ask, write, do
 ```
 
-For a release: raise the version in `pyproject.toml` and `uv.lock`, add it to [Versions](#versions), then run `node docs/demo/record.mjs` to film the new version. The safety checks fail until all of it matches. `./release.sh` builds and signs the package; keep its key off GitHub.
+For a release: raise the version in `pyproject.toml` and `uv.lock`, and add it to [Versions](#versions); the safety checks fail until these match. After the release, run `node docs/demo/record.mjs` to film the new version. The film may be one version behind, not two. `./release.sh` builds and signs the package; keep its key off GitHub.
 
 Add one of `search ask write do` to run a part. `eval/heldout` is the final test: do not read it or tune on it. `.venv/bin/python eval/validate.py` checks the labels. See `eval/RESULTS.md`.
 
