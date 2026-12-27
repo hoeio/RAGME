@@ -16,7 +16,8 @@ curl -fsSL https://github.com/hoeio/RAGME/releases/latest/download/install.sh | 
 ```
 
 It downloads about 5.6 GB once, then opens RAGME. Choose the folder it may read, and ask.
-Later, open **RAGME** from Spotlight. To update, quit RAGME and run the same line again: your folders, index and models stay.
+Later, open **RAGME** from Spotlight. To update, quit RAGME and run `~/.local/share/ragme/install.sh`: your folders, index and models stay.
+From the version after 1.0.1 on, that copy checks each update against the key you already have and refuses one that is altered, unsigned or older. The first install has nothing to check against but GitHub itself.
 
 Needs a Mac with Apple Silicon (M1 or newer), macOS 14 or newer and 8 GB of free disk space. Built and measured on an M4 Pro with 24 GB (macOS 15.3); other Macs are untested.
 
@@ -49,14 +50,29 @@ Click a citation number, a document on the map or a card to light up all three. 
 
 ## What is enforced by code, not by asking the model
 
-- **No network.** `sandbox.sb` makes macOS refuse every outside connection, including DNS, for the app and the AI engines. The engines have no TCP port.
+- **No network.** macOS refuses every outside connection, including DNS, for the app, the document reader and the AI engines. The engines have no TCP port.
+- **Each part locked up by itself** (`sandbox/`). Every document is read in a process of its own that can open no other file, write nothing you keep, and is stopped when it takes too long or too much memory. The app can start no program and cannot touch hidden folders, your Library folder (keys, passwords, mail, browsers) or its own code; iCloud Drive and other cloud folders stay available. Only a small launcher (`ragme/launcher.py`) is outside, with a fixed list of things it does.
 - **No unapproved change.** Move and delete run only from your click, with the exact file shown, and only if it has not changed since. Delete means Trash. There is no send function: you read the draft in the app, then open it in Mail.
-- **No orders from documents.** Deleting a file or drafting an email is refused unless your own request asks for it, whatever a document says.
+- **No orders from documents.** Moving or deleting a file or drafting an email is refused unless your own request asks for it, whatever a document says. Hidden text, invisible characters and forged control marks are taken out, and passages that address an AI in the usual wording are not shown to the model. Such documents are listed under Documents. A draft tells you which document its address came from.
+- **Harmless files.** Formulas in a `.csv` become text, and pictures from the web in a `.md` are not loaded.
 - **No invented facts in files.** Dates, amounts and addresses that appear in neither your request nor the documents are rejected; figures still unexplained after two tries are flagged. Blanks such as `[Your Name]` are pointed out under the file.
 - **No false "done".** If a step failed, the app says so even when the model claims success.
 - **Only your folders.** Paths outside them, links and `..` are refused.
 
+**What this cannot do.** A program already running under your account can read your documents without RAGME. No filter finds every planted order, and white or tiny text in a PDF is not detected: check a flagged document, and any address, before you act on it. Your index and history are not encrypted, so turn on FileVault in case the Mac is lost.
+
 ## Versions
+
+### Next
+
+**Safer**
+- **Separate sandboxes** for the app, the engines and each document being read. In 1.0.1 one sandbox held them all, and code that took over RAGME through a hostile file could have started another program outside it.
+- **Planted orders:** a document could forge the marks that tell the model who is speaking. They are broken now, hidden text is removed, and suspicious documents are flagged. Moving a file needs your own words too.
+- **Files that never end:** a 5 KB workbook could keep RAGME reading without end. Reading now has limits.
+- **Signed updates** that cannot be swapped or rolled back.
+- Formulas and web pictures in files RAGME writes do nothing.
+
+**Changed:** the index is built again once, by itself. Hidden folders and most of the Library folder can no longer be shared.
 
 ### 1.0.1 (26 December 2026)
 
@@ -104,16 +120,17 @@ The sample is small and the documents are made up, so expect less from messy rea
 
 ```sh
 ./ragme.sh test_ragme.py              # safety checks, seconds, no models
+.venv/bin/python test_sandbox.py      # attacks from inside the reader's and the engines' sandbox
 ./ragme.sh eval/run.py dev            # search, ask, write, do
 ```
 
-For a release: raise the version in `pyproject.toml` and `uv.lock`, add it to [Versions](#versions), then run `node docs/demo/record.mjs` to film the new version. The safety checks fail until all of it matches.
+For a release: raise the version in `pyproject.toml` and `uv.lock`, add it to [Versions](#versions), then run `node docs/demo/record.mjs` to film the new version. The safety checks fail until all of it matches. `./release.sh` builds and signs the package; keep its key off GitHub.
 
 Add one of `search ask write do` to run a part. `eval/heldout` is the final test: do not read it or tune on it. `.venv/bin/python eval/validate.py` checks the labels. See `eval/RESULTS.md`.
 
 ## Layout
 
-`ragme/engine.py` models, `index.py` parsing and search, `legacy.py` old Office files and scans, `history.py` past conversations, `assistant.py` the three modes, `server.py` + `ui.html` the app.
+`ragme/launcher.py` starts everything in its sandbox, `engine.py` models, `reader.py` one document to text, `legacy.py` old Office files and scans, `index.py` search, `history.py` past conversations, `assistant.py` the three modes, `server.py` + `ui.html` the app.
 Your index, history and template are in `~/.ragme` (readable only by you). Delete that folder to erase everything RAGME remembers.
 Models leave memory after 10 idle minutes (`RAGME_IDLE`, in seconds).
 

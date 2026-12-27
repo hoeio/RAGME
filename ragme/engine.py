@@ -1,24 +1,32 @@
 """Local model processes, reached only over Unix sockets (no TCP port is opened)."""
-import atexit, fcntl, http.client, json, os, re, signal, socket, subprocess, threading, time
+import fcntl, http.client, json, os, re, socket, threading, time
 from pathlib import Path
 import numpy as np
 
-ROOT = Path(__file__).resolve().parent.parent
 HOME = Path(os.environ.get("RAGME_HOME", Path.home() / ".ragme")).resolve()
 RUN = HOME / "run"
-MODELS = Path(os.environ.get("RAGME_MODELS", ROOT / "models"))
-CHAT_MODEL = os.environ.get("RAGME_CHAT_MODEL", "chat.gguf")
-DRAFT = "draft.gguf"  # guesses the next few tokens of chat.gguf, which then checks them all in one pass: the same text, sooner
 REMEMBER = 8192  # vectors and scores kept in memory, about 40 MB
-IDLE = os.environ.get("RAGME_IDLE", "600")  # seconds idle before weights leave RAM
+# What a chat model reads as the start of a system message or a tool's answer, whoever wrote it. All of Gemma's have one of these forms.
+MARK = re.compile(r"<(?=\|)|\|(?=>)|<(?=/?(?:bos|eos|pad|unk|mask|start_of_turn|end_of_turn)>)", re.I)
 
-COMMON = ["--offline", "--no-ui", "--no-slots", "-ngl", "99", "--sleep-idle-seconds", IDLE, "--log-disable"]
-SERVERS = {
-    "chat": [CHAT_MODEL, "-c", "24576", "-np", "2", "--no-kv-unified", "-ub", "1024", "--cache-ram", "512",
-             "--swa-full", "--reasoning-budget", "1800", "--jinja"],
-    "embed": ["embed.gguf", "--embeddings", "--pooling", "cls", "-c", "8192", "-np", "4", "-b", "2048", "-ub", "2048"],
-    "rerank": ["rerank.gguf", "--rerank", "-c", "8192", "-np", "4", "-b", "4096", "-ub", "4096"],
-}
+
+def inert(text):
+    """The same words, with every control mark broken so that the model sees plain letters."""
+    return MARK.sub(lambda m: m[0] + " ", text)
+
+
+def outside(op, data=b"", **args):
+    """Ask the launcher for one of the few things this process may not do itself."""
+    with socket.socket(socket.AF_UNIX) as c:
+        c.connect(os.environ["RAGME_LAUNCH"])
+        c.sendall(json.dumps({"op": op, "size": len(data), **args}).encode() + b"\n" + data)
+        with c.makefile("rb") as f:
+            out = f.read()
+    if not out:
+        raise ConnectionError("RAGME's launcher has stopped. Open RAGME again.")
+    if out[:1] != b"+":
+        raise ValueError(out[1:].decode(errors="replace")[:300])
+    return out[1:]
 
 
 class UnixHTTP(http.client.HTTPConnection):
@@ -34,7 +42,7 @@ class UnixHTTP(http.client.HTTPConnection):
 
 class Engine:
     def __init__(self, names=("chat", "embed", "rerank")):
-        self.procs, self.lock, self.known = {}, threading.Lock(), {}
+        self.lock, self.known = threading.Lock(), {}
         self.turn, self.early, self.line = 0, False, None  # see hurry()
         RUN.mkdir(parents=True, exist_ok=True)
         os.chmod(HOME, 0o700)
@@ -43,32 +51,12 @@ class Engine:
             fcntl.flock(self.lockfile, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             raise RuntimeError("RAGME is already running.") from None
-        exe = str(ROOT / "vendor/llama/llama-server")
-        for n in names:
-            self._reap(n)
-            sock = RUN / f"{n}.sock"
-            sock.unlink(missing_ok=True)
-            model, *args = SERVERS[n]
-            if model == "chat.gguf" and (MODELS / DRAFT).exists():  # made for this model only
-                args += ["-md", str(MODELS / DRAFT), "--spec-type", "draft-mtp", "--spec-draft-n-max", "3"]
-            p = subprocess.Popen([exe, "-m", str(MODELS / model), "--host", str(sock), *COMMON, *args],
-                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            self.procs[n] = p
-        atexit.register(self.close)
+        self.pids = json.loads(outside("start", names=list(names)))
         for n in names:
             self._wait(n)
 
-    def _reap(self, n):
-        """Kill our own orphan from a crash. We hold the single-instance lock, so whatever still uses our socket is one.
-        (pgrep, not ps: ps is setuid and the sandbox refuses to run it.)"""
-        r = subprocess.run(["pgrep", "-f", f"llama-server .*{re.escape(str(RUN / n))}[.]sock"], capture_output=True, text=True)
-        for pid in map(int, r.stdout.split()):
-            os.kill(pid, signal.SIGTERM)
-
     def _wait(self, n):
         for _ in range(600):
-            if self.procs[n].poll() is not None:
-                raise RuntimeError(f"{n} model failed to start. Run ./setup.sh first.")
             try:
                 c = UnixHTTP(RUN / f"{n}.sock", 5)
                 c.request("GET", "/health")
@@ -77,16 +65,7 @@ class Engine:
             except OSError:
                 pass
             time.sleep(0.1)
-        raise RuntimeError(f"{n} model did not become ready")
-
-    def close(self):
-        for p in self.procs.values():
-            p.terminate()
-        for p in self.procs.values():
-            try:
-                p.wait(5)
-            except subprocess.TimeoutExpired:
-                p.kill()
+        raise RuntimeError(f"{n} model failed to start. Run ./setup.sh first.")
 
     def _post(self, n, path, body):
         c = UnixHTTP(RUN / f"{n}.sock")
@@ -141,6 +120,7 @@ class Engine:
         """early: the turn this belongs to, for reading ahead; it gives way as soon as another turn begins.
         Yields text deltas; the generator's return value is the complete message (with tool_calls)."""
         kw["chat_template_kwargs"] = {"enable_thinking": think}
+        messages = [{**m, "content": inert(m["content"]), **({"tool_calls": json.loads(inert(json.dumps(m["tool_calls"])))} if m.get("tool_calls") else {})} for m in messages]
         body = {"messages": messages, "max_tokens": max_tokens, "temperature": 0, "stream": True,
                 "cache_prompt": True, "id_slot": slot, **kw}  # slot 0 keeps the Ask instructions warm
         text, calls = [], {}

@@ -1,9 +1,7 @@
 #!/bin/sh
-# Launch RAGME (or any ragme module / script: ./ragme.sh eval/run.py ...) inside the no-network sandbox.
+# Launch RAGME (or any ragme module / script: ./ragme.sh eval/run.py ...). Everything but the launcher runs in a sandbox.
 set -eu
 cd "$(dirname "$0")"
-RAGME_HOME="${RAGME_HOME:-$HOME/.ragme}"; export RAGME_HOME
-umask 077; mkdir -p "$RAGME_HOME/run"
-RUN="$(cd "$RAGME_HOME/run" && pwd -P)"
+umask 077
 [ $# -gt 0 ] || set -- -m ragme.server
-exec sandbox-exec -D RUN="$RUN" -f sandbox.sb .venv/bin/python "$@"
+exec .venv/bin/python -I ragme/launcher.py "$@"

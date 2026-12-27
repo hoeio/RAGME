@@ -1,0 +1,16 @@
+; One AI engine. It reads the models and answers on its own socket, nothing else.
+; no-report: refusals are not logged. With logging on, macOS now and then froze the refused program for good.
+(version 1)
+(allow default)
+(deny network* (with no-report))
+(allow network* (local unix-socket (literal (param "SOCK"))))
+(deny appleevent-send (with no-report)) (deny lsopen (with no-report)) (deny job-creation (with no-report))
+(deny mach-lookup (with no-report) (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc") (global-name "com.apple.pasteboard.1"))
+(deny signal (with no-report)) (allow signal (target self))
+(deny process-exec* (with no-report))
+(allow process-exec* (subpath (param "LLAMA")))
+(deny file-write* (with no-report))
+(allow file-write* (literal (param "SOCK")) (subpath "/private/var/folders") (literal "/dev/null"))  ; compiled Metal shaders
+(deny file-read* (with no-report) (subpath "/Users") (subpath "/Volumes") (subpath "/private/tmp") (subpath (param "HOME")))
+(allow file-read-metadata)
+(allow file-read* (subpath (param "MODELS")) (subpath (param "LLAMA")) (literal (param "SOCK")))

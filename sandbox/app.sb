@@ -1,0 +1,27 @@
+; The app itself. It listens on this Mac only, talks to the engines and the launcher through sockets in its own folder,
+; and can start no program and ask next to nothing of macOS services: that is how a sandboxed program gets others to act for it.
+; no-report: refusals are not logged. With logging on, macOS now and then froze the refused program for good.
+(version 1)
+(allow default)
+(deny network* (with no-report))
+(allow network* (local unix-socket (subpath (param "RUN"))))
+(allow network* (remote unix-socket (subpath (param "RUN"))))
+(allow network-bind network-inbound (local ip "localhost:*"))
+(deny mach-lookup (with no-report))
+; Without the first, Python now and then waits forever while it sets the time zone. The second looks up user names.
+(allow mach-lookup (global-name "com.apple.system.notification_center") (global-name "com.apple.system.opendirectoryd.libinfo"))
+(deny appleevent-send (with no-report)) (deny lsopen (with no-report)) (deny job-creation (with no-report))
+(deny signal (with no-report)) (allow signal (target self))
+(deny process-exec* (with no-report))
+(allow process-exec* (subpath (param "PY")) (subpath (param "VENV")))
+
+; Ordinary folders can be shared, so files there can be moved. What starts by itself or holds keys, passwords and mail is closed.
+(deny file-write* (with no-report))
+(allow file-write* (subpath (param "USER")) (subpath "/Users/Shared") (subpath "/Volumes") (subpath "/private/tmp") (subpath "/private/var/folders") (literal "/dev/null"))
+(deny file-write* (with no-report) (regex (string-append "^" (param "USER_RE") "/\\.")) (subpath (string-append (param "USER") "/Library")) (subpath (string-append (param "USER") "/Applications")) (subpath (param "ROOT")))
+(deny file-read* (with no-report) (regex (string-append "^" (param "USER_RE") "/\\.")) (subpath (string-append (param "USER") "/Library")))
+(allow file-read-metadata)
+(allow file-read* (subpath (param "ROOT")) (subpath (param "PY")) (subpath (param "VENV")))
+(allow file-read* file-write*
+  (subpath (string-append (param "USER") "/Library/Mobile Documents")) (subpath (string-append (param "USER") "/Library/CloudStorage"))
+  (subpath (param "HOME")) (subpath (param "OUT")) (subpath (param "TRASH")) (subpath (string-append (param "ROOT") "/eval/results")))

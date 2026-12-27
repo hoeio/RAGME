@@ -23,7 +23,8 @@ if [ ! -x "$UV" ]; then  # brings its own Python too
   echo "b88bda573e566ef9bced66b155fe0408626fbbc053aee1c30ba686f0728c9447  vendor/uv.tgz" | shasum -a 256 -c -
   tar xzf vendor/uv.tgz -C vendor/uv --strip-components 1 && rm vendor/uv.tgz
 fi
-"$UV" sync -q --frozen -p 3.12
+"$UV" sync -q --frozen -p 3.12 --compile-bytecode  # the app cannot write into its own folder, so this is the time to compile
+.venv/bin/python -m compileall -q ragme
 H=https://huggingface.co
 get embed.gguf  950f4a8e5e19477a6d3c26d2f162233c20002c601f75e4b002e3239997821167 $H/gpustack/bge-m3-GGUF/resolve/2d48f1737679ad900d5c26c5aad5410e9c70fdca/bge-m3-Q8_0.gguf
 get rerank.gguf a43c7c9b11a4c1517e5bf95151960e1621d1b72f7a493364b01e386cf1aaa1d3 $H/gpustack/bge-reranker-v2-m3-GGUF/resolve/3093af03b1a635e67b084b1d8c03c5f5e020fd05/bge-reranker-v2-m3-Q8_0.gguf

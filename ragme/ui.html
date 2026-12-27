@@ -128,7 +128,7 @@ dialog input:not([type=checkbox]){width:100%;padding:.6rem 0;border:0;border-bot
 <div class="st">Only these folders are read. Moving or deleting always asks you first.</div><ul id="fl"></ul>
 <button class="btn go" id="pick">Add a folder</button> <span class="err" id="ferr" role="alert"></span>
 <details><summary>Type a path instead</summary><form id="pf"><input id="fp" placeholder="~/Documents/Work" aria-label="Folder path"><button class="btn">Add</button></form></details>
-<details id="bad" hidden><summary></summary></details>
+<details id="bad" hidden><summary></summary></details><details id="odd" class="check" hidden><summary></summary></details>
 <div class="bar" id="tpl"><span><strong>Word template</strong><small class="st" id="tn"></small></span><span class="row"><button class="btn" id="tset">Choose</button><button class="btn" id="tdel" hidden>Remove</button></span></div>
 <div class="row"><button class="quiet" id="quit">Quit RAGME</button></div></dialog>
 <dialog id="wd" aria-labelledby="wh"><div class="bar"><h2 id="wh">Where to look</h2><button class="quiet" data-close>Close</button></div>
@@ -230,7 +230,7 @@ function read(ev){clearInterval(flip);const p=ev.ui.pile;p.replaceChildren();p.h
  turn();if(ev.now.length>1)flip=setInterval(turn,900)}
 function drawCards(ev,n,claim){const u=ev.ui,used=(ev.sources||[]).filter(x=>x.used),cards=[],focus=u.cards.contains(document.activeElement)&&document.activeElement.closest(".src")?._n,land=!u.cards.children.length;
  const where=x=>[x.where,x.date&&"dated "+x.date].filter(Boolean).join(" · ");
- for(const x of used){const on=x.n==n,g=(on&&claim?._k||(ev.claims||[]).find(k=>k.some(c=>c.n==x.n))||[]).find(c=>c.n==x.n),d=el("div","src"+(land?" land":"")),h=el("button");h.type="button";h.append(el("span","c",x.n)," ",el("strong","",x.name));if(where(x))h.append(el("div","w",where(x)));if(/^p\.\d+, scan\b/.test(x.where))h.append(el("div","w","Read from a scan. Check figures against the page."));
+ for(const x of used){const on=x.n==n,g=(on&&claim?._k||(ev.claims||[]).find(k=>k.some(c=>c.n==x.n))||[]).find(c=>c.n==x.n),d=el("div","src"+(land?" land":"")),h=el("button");h.type="button";h.append(el("span","c",x.n)," ",el("strong","",x.name));if(where(x))h.append(el("div","w",where(x)));if(/^p\.\d+, scan\b/.test(x.where))h.append(el("div","w","Read from a scan. Check figures against the page."));if(x.warn)h.append(el("div","err","Take care with this document. "+x.warn));
   h.setAttribute("aria-expanded",on);h.onclick=()=>on?show(null,ev.box):show(x.n,ev.box);d.append(h);if(g?.quote){const q=el("div","said");q.append(el("mark","",g.quote.replace(/\*\*/g,"")));d.append(q)};if(g?.why.length)d.append(el("div","w",g.why.join(" · ")));
   if(on||!g?.quote){const b=el("div","t"),find=new Set(claim?figs(own(claim)):[]);md(b,x.text,find);d.append(b,btn("link w","Show in Finder",()=>reveal(x.path)))}
   d._n=x.n;d._h=h;d._on=on;cards.push(d)}
@@ -252,7 +252,7 @@ const reveal=(path,open)=>call("/open",{path,open}).catch(e=>alert(e.message));
 // ---- what an answer leaves behind ----
 async function copy(b,text){const c=el("div");md(c,text);c.querySelectorAll(".c").forEach(x=>x.remove());const plain=text.replace(/\s*\[\d+\]/g,"").replace(/\*\*/g,"").replace(/^#+ /gm,"");
  await navigator.clipboard.write([new ClipboardItem({"text/plain":new Blob([plain],{type:"text/plain"}),"text/html":new Blob([c.innerHTML],{type:"text/html"})})]);b.textContent="Copied";setTimeout(()=>b.textContent="Copy",1500)}
-function fileCard(f){const d=el("div","file"),r=el("div","row"),n=base(f.path);if(f.email){const m=el("div","mail");m.append(el("div","w","To "+f.email.to),el("strong","",f.email.subject),el("div","",f.email.body.trim()));d.append(m)}d.append(el("div",f.email?"w":"",f.email?"Draft, not sent":"Saved as "+n));
+function fileCard(f){const d=el("div","file"),r=el("div","row"),n=base(f.path);if(f.email){const m=el("div","mail");m.append(el("div","w","To "+f.email.to),...(f.origin||[]).map(o=>el("div",o.warn||!o.names.length?"err":"w",o.names.length?`${o.address} comes from ${o.names.join(", ")}${o.warn?", which contains suspicious text. Check it before you send":""}`:`${o.address} was not in your request. Check it before you send`)),el("strong","",f.email.subject),el("div","",f.email.body.trim()));d.append(m)}d.append(el("div",f.email?"w":"",f.email?"Draft, not sent":"Saved as "+n));
  if(f.email)r.append(btn("btn go","Open in Mail",()=>{location.href=`mailto:${encodeURIComponent(f.email.to)}?subject=${encodeURIComponent(f.email.subject)}&body=${encodeURIComponent(f.email.body)}`}));
  else if(/\.(docx|ics|md|txt)$/.test(n))r.append(btn("btn go","Open",()=>reveal(f.path,true)));r.append(btn("btn","Show in Finder",()=>reveal(f.path)));d.append(r);
  const gaps=[...new Set((f.email?.body||f.text||"").match(/\[[^\]\n\d]*\b(?:your|name|title|date|company|team|phone|address|signature|insert)\b[^\]\n\d]*\]/gi))]; // "[Your Name]" must not go out unnoticed
@@ -329,9 +329,10 @@ if(sessionStorage.chat)openChat(sessionStorage.chat); // a reload loses nothing
 $("#quit").onclick=()=>{call("/quit").finally(()=>{$("#d").close();setTimeout(poll,600)})}
 let timer,seen="";async function poll(){clearTimeout(timer);const st=$("#status");let busy=true;
  try{S=await call("/state");gone=false;busy=!S.ready||!!S.indexing;const n=S.docs-S.failed.length;st.textContent=(S.error||(!S.ready?"Loading the models":/^Reading/.test(S.indexing)?S.indexing:S.folders.length?plural(n,"document"):"No folders yet"));$("#docs").classList.toggle("bad",!!S.error);
-  $("#tn").textContent=S.template?`Documents are saved in the style of “${S.template}”`:"None. Choose your company’s .docx or .dotx. Put {{content}} where the text should go, or it replaces the body.";$("#tset").textContent=S.template?"Change":"Choose";$("#tdel").hidden=!S.template;const now=JSON.stringify([S.folders,S.failed]);if(now!=seen){seen=now;
+  $("#tn").textContent=S.template?`Documents are saved in the style of “${S.template}”`:"None. Choose your company’s .docx or .dotx. Put {{content}} where the text should go, or it replaces the body.";$("#tset").textContent=S.template?"Change":"Choose";$("#tdel").hidden=!S.template;const now=JSON.stringify([S.folders,S.failed,S.flagged]);if(now!=seen){seen=now;
    $("#fl").replaceChildren(...S.folders.map(f=>{const li=el("li"),s=el("span","",base(f.path));s.append(el("small","",home(f.path)+", "+plural(f.n,"document")));li.append(s,btn("quiet","Remove",()=>call("/folder",{remove:f.path}).then(poll)));return li}));
-   const bad=$("#bad");bad.hidden=!S.failed.length;bad.replaceChildren(el("summary","",(plural(S.failed.length,"file")+" could not be read")),...S.failed.map(x=>el("div","",x.name+": "+plain(x.why))))}
+   const bad=$("#bad");bad.hidden=!S.failed.length;bad.replaceChildren(el("summary","",(plural(S.failed.length,"file")+" could not be read")),...S.failed.map(x=>el("div","",x.name+": "+plain(x.why))));
+   const odd=$("#odd"),fl=S.flagged||[];odd.hidden=!fl.length;odd.replaceChildren(el("summary","","Take care with "+plural(fl.length,"document")),...fl.map(x=>el("div","",x.name+": "+x.why)))}
  }catch(e){gone=true;busy=false;st.textContent="RAGME is closed. Open it again to continue.";$("#docs").classList.add("bad")}
  paint();timer=setTimeout(poll,busy?1000:15000)}
 // coming back from another app: pick up edited files without being asked (unchanged files cost only a stat)

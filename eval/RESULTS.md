@@ -85,6 +85,14 @@ The wording was the same in 28 of 28. One citation moved to an overlapping passa
 
 5,000 small files (54,135 passages) with a stand-in for the models: search 86 ms, unchanged folder checked in 0.3 s, peak memory 2.5 GB on top of the models.
 
+## Separate sandboxes, 26 December 2026 (development set only)
+
+After the security work: 123 of 123 questions, 27 of 27 tasks, Recall@5 91.9%, required items in documents 97.9%, nothing changed without approval, 46 documents indexed in 16.2 s, peak memory 3.3 GB. 15 of the 18 documents came out word for word as on 25 December. The other three were checked for their required items only, not judged again for citations.
+Two ways a sandboxed process could freeze were found by repetition and removed:
+
+- Without access to macOS's notification service, which Python uses to set the time zone, 9 of 928 starts of the app's sandbox hung; with it, 0 of 928.
+- With refusals logged by macOS, 6 of 9,370 processes that tried to start forbidden programs froze, and 2 of 454 runs of the whole test file failed. With logging off, which refuses just the same: 0 of 9,370 and 0 of 477, then 0 of 18,980 and 0 of 756 with the final rules. Why macOS freezes them is not known.
+
 ## Development set (tuned on, so optimistic)
 
 Same system, 123 questions, 18 documents, 27 tasks: comprehension 100%, refusal 100%, Recall@5 91.9%, required items 97.9%, tasks 100%, citations 96.0%.

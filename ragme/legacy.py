@@ -2,7 +2,6 @@
 our sandbox that downloads what they link to. Text recognition is Apple's Vision framework, which works on this Mac."""
 import bisect, datetime as dt, json, re, struct, subprocess, tempfile, threading, zlib
 from pathlib import Path
-import numpy as np
 
 LOCKED = "locked with a password"
 DAMAGED = "damaged, or not the type its name says"
@@ -12,16 +11,16 @@ u16 = lambda b, i: struct.unpack_from("<H", b, i)[0]
 u32 = lambda b, i: struct.unpack_from("<I", b, i)[0]
 
 
-def _ole(path):
+def _ole(file):
     import olefile
-    if not olefile.isOleFile(path):
+    if not olefile.isOleFile(file):
         raise ValueError(DAMAGED)
-    return olefile.OleFileIO(path)
+    return olefile.OleFileIO(file)
 
 
 # ---------- .doc: [MS-DOC] file header -> piece table -> text ----------
-def doc(path):
-    with _ole(path) as f:
+def doc(file):
+    with _ole(file) as f:
         if not f.exists("WordDocument"):
             raise ValueError(DAMAGED)
         b = f.openstream("WordDocument").read()
@@ -113,8 +112,8 @@ def _row(cells):
 
 
 # ---------- .ppt: [MS-PPT] records. Only what the newest save refers to: deleted text can linger in the file ----------
-def ppt(path):
-    with _ole(path) as f:
+def ppt(file):
+    with _ole(file) as f:
         if not f.exists("PowerPoint Document") or not f.exists("Current User"):
             raise ValueError(DAMAGED)
         b, user = f.openstream("PowerPoint Document").read(), f.openstream("Current User").read()
@@ -183,11 +182,11 @@ def ppt(path):
 
 
 # ---------- .xls ----------
-def xls(path):
+def xls(data):
     """[(sheet, rows)]"""
     import xlrd
     try:
-        book = xlrd.open_workbook(path, on_demand=True, ragged_rows=True, logfile=open("/dev/null", "w"))
+        book = xlrd.open_workbook(file_contents=data, on_demand=True, ragged_rows=True, logfile=open("/dev/null", "w"))
     except xlrd.XLRDError as e:
         raise ValueError(LOCKED if "encrypted" in str(e).lower() else DAMAGED) from None
 
@@ -232,8 +231,7 @@ BREAK = {b"par": "\n\n", b"line": "\n", b"sect": "\n\n", b"page": "\n\n", b"tab"
          b"lquote": "‘", b"rquote": "’", b"ldblquote": "“", b"rdblquote": "”", b"bullet": "•"}
 
 
-def rtf(path):
-    b = Path(path).read_bytes()
+def rtf(b):
     if not b.lstrip().startswith(b"{\\rtf"):
         raise ValueError(DAMAGED)
     page = re.search(rb"\\ansicpg(\d+)", b[:2000])
@@ -301,6 +299,7 @@ def _png(a):
 
 def _clean(a, dpi):
     """Straighten a page and put space between its lines: tight or slanted lines are what makes digits come out wrong."""
+    import numpy as np  # here, not above: only scans need it, and it takes a moment
     a = a.reshape(a.shape[:2])
     s = a[::4, ::4].astype(np.float32)
     s, (h, w) = s.mean() - s, s.shape

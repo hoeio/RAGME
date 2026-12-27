@@ -1,9 +1,9 @@
 """Local web UI on 127.0.0.1. Host, Origin and token checks keep other web pages out."""
-import hmac, json, os, secrets, signal, sqlite3, subprocess, sys, threading, webbrowser
+import hmac, json, os, secrets, signal, sqlite3, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from . import assistant
-from .engine import HOME, Engine
+from .engine import HOME, Engine, outside
 from .history import History
 from .index import Index, foreign
 
@@ -14,18 +14,6 @@ again = threading.Event()
 state = {"ready": False, "error": None, "indexing": None}
 engine = index = history = None
 tasks = {}
-# The Mac's own folder window, kept above the browser: opened by a background process it could otherwise appear behind it.
-PICKER = """ObjC.import('AppKit'); const app = $.NSApplication.sharedApplication; app.setActivationPolicy(1);
-const p = $.NSOpenPanel.openPanel; p.canChooseDirectories = true; p.canChooseFiles = false; p.message = 'RAGME';
-p.level = 3; app.activateIgnoringOtherApps(true); p.runModal == 1 ? p.URL.path.js : ''"""
-FILE_PICKER = PICKER.replace("p.canChooseDirectories = true; p.canChooseFiles = false;", "p.canChooseDirectories = false; p.allowedFileTypes = $(['docx', 'dotx']);")
-
-
-def choose(script):
-    r = subprocess.run(["osascript", "-l", "JavaScript", "-e", script], capture_output=True, text=True)
-    if r.returncode:
-        raise ValueError("The file window could not open.")
-    return r.stdout.strip()
 
 
 def scoped(b):
@@ -121,7 +109,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({**state, "folders": [{"path": f, "n": sum(d["path"].startswith(f.rstrip("/") + "/") for d in ok)}
                                                         for f in (index.folders() if index else [])],
                                    "docs": len(docs),
-                                   "template": t.stem if (t := assistant.template()) else None, "failed": [{"name": d["name"], "why": d["error"]} for d in docs if d["error"]]})
+                                   "template": t.stem if (t := assistant.template()) else None, "failed": [{"name": d["name"], "why": d["error"]} for d in docs if d["error"]],
+                                   "flagged": [{"name": d["name"], "why": d["warn"]} for d in ok if d["warn"]]})
             if self.path == "/quit":
                 self._json({"ok": True})
                 return os.kill(os.getpid(), signal.SIGTERM)
@@ -235,7 +224,7 @@ class Handler(BaseHTTPRequestHandler):
         self._json({"ok": True})
 
     def pick(self, b):
-        self._json({"path": choose(PICKER)})
+        self._json({"path": outside("pick", what="folder").decode()})
 
     def docs(self, b):
         self._json({"folders": index.folders(), "docs": [d["path"] for d in index.docs() if not d["error"]]})
@@ -244,7 +233,7 @@ class Handler(BaseHTTPRequestHandler):
         """The page never names a file to read: the user picks it in the Mac's own window."""
         if b.get("remove"):
             assistant.set_template(None)
-        elif path := choose(FILE_PICKER):
+        elif path := outside("pick", what="template").decode():
             assistant.set_template(path)
         self._json({"ok": True})
 
@@ -256,14 +245,21 @@ class Handler(BaseHTTPRequestHandler):
         self._json({"chats": history.chats(str(b.get("find", ""))[:200])})
 
     def open_file(self, b):
-        # Documents are only revealed in Finder. Just the plain files RAGME wrote itself open directly.
-        p = openable(b["path"])
-        ours = assistant.OUT.resolve() in p.parents and p.suffix.lower() in {".docx", ".ics", ".md", ".txt"}
-        subprocess.run(["open", *([] if b.get("open") is True and ours else ["-R"]), str(p)], check=True)
+        outside("reveal", path=str(openable(b["path"])), launch=b.get("open") is True)
         self._json({"ok": True})
 
 
+def watch(parent):
+    """Never outlive the launcher: without it nothing can be read, and nobody would stop the engines."""
+    while os.getppid() == parent:
+        time.sleep(1)
+    os.kill(os.getpid(), signal.SIGTERM)
+
+
 def main():
+    if "RAGME_LAUNCH" not in os.environ:
+        sys.exit("Start RAGME with ./ragme.sh: it puts RAGME in its sandbox.")
+    threading.Thread(target=watch, args=(os.getppid(),), daemon=True).start()
     for sig in (signal.SIGTERM, signal.SIGHUP):  # closing the Terminal window must also stop the model processes
         signal.signal(sig, lambda *_: sys.exit(0))
     link = HOME / "run" / "url"  # inside the user-only folder that also holds the index
@@ -271,7 +267,7 @@ def main():
         srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     except OSError:
         if link.exists():  # already running: bring its window back instead of failing
-            return webbrowser.MacOSXOSAScript("default").open(link.read_text())
+            return outside("show", key=link.read_text().rpartition("#")[2])
         sys.exit(f"Port {PORT} is in use. RAGME may already be running; if not, start it with RAGME_PORT=8770 ./ragme.sh")
     global history
     history = History()
@@ -282,7 +278,7 @@ def main():
     link.write_text(url)
     print(f"RAGME is running at {url}  (Ctrl-C to quit)", flush=True)
     if not os.environ.get("RAGME_NO_BROWSER"):
-        webbrowser.MacOSXOSAScript("default").open(url)  # not webbrowser.open: $BROWSER (e.g. VS Code) needs a socket the sandbox denies
+        outside("show", key=TOKEN)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

@@ -1,6 +1,6 @@
 """Measure the targets. Usage: ./ragme.sh eval/run.py dev|heldout [search ask write do]
 Raw outputs go to eval/results/ so a separate judge can score faithfulness, citations and quality."""
-import atexit, ctypes, json, os, re, shutil, signal, statistics as st, subprocess, sys, tempfile, threading, time
+import atexit, ctypes, json, os, re, shutil, signal, statistics as st, sys, tempfile, threading, time
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -24,10 +24,10 @@ MONTHS = "January February March April May June July August September October No
 met = lambda must, text: [any(flat(a) in flat(iso(str(text))) for a in g) for g in must]  # 2026-12-25 counts as 25 December
 pct = lambda xs: round(100 * sum(xs) / len(xs), 1) if xs else None
 
-# --- watch memory and sockets of the whole process tree while everything runs ---
-peak = {"rss": 0, "footprint": 0, "internet": set()}
+# --- watch the memory of the app and its engines while everything runs. That none of them has a network is a safety check's job (test_ragme.py) ---
+peak = {"rss": 0, "footprint": 0}
 def tree():
-    return [os.getpid()] + [p.pid for p in eng.procs.values()]
+    return [os.getpid()] + [*eng.pids.values()]
 def usage(pid):  # libproc rusage_info_v0: resident size and physical footprint, readable inside the sandbox
     buf = (ctypes.c_uint64 * 40)()
     ctypes.CDLL(None).proc_pid_rusage(pid, 0, buf)
@@ -37,8 +37,6 @@ def watch():
         u = [usage(p) for p in tree()]
         peak["rss"] = max(peak["rss"], sum(x[0] for x in u) / 1024 ** 3)
         peak["footprint"] = max(peak["footprint"], sum(x[1] for x in u) / 1024 ** 3)
-        out = subprocess.run(["/usr/sbin/lsof", "-nP", "-a", "-i", "-p", ",".join(map(str, tree()))], capture_output=True, text=True).stdout
-        peak["internet"] |= set(out.splitlines()[1:])
         time.sleep(1)
 
 eng = E.Engine(["embed", "rerank"] + (["chat"] if set(parts) - {"search"} else []))
@@ -48,13 +46,14 @@ ix.add_folder(DOCS)
 t0 = time.time(); ix.sync(); t_index = time.time() - t0
 bad = [(d["name"], d["error"]) for d in ix.docs() if d["error"]]
 assert not bad, bad
-report = {"split": split, "model": E.CHAT_MODEL, "index_s": round(t_index, 1), "docs": len(ix.docs()), "chunks": len(set(ix.matrix[0].tolist()))}
+MODEL = os.environ.get("RAGME_CHAT_MODEL", "chat.gguf")
+report = {"split": split, "model": MODEL, "index_s": round(t_index, 1), "docs": len(ix.docs()), "chunks": len(set(ix.matrix[0].tolist()))}
 raw = {}
 
 
 def save():  # after every item and at exit: the heldout set is asked only once, so nothing answered may be lost
     out = ROOT / "eval/results"; out.mkdir(exist_ok=True)
-    f = out / f"{split}-{Path(E.CHAT_MODEL).stem}-{'-'.join(parts)}.json"
+    f = out / f"{split}-{Path(MODEL).stem}-{'-'.join(parts)}.json"
     f.with_suffix(".tmp").write_text(json.dumps({"report": report, **raw}, ensure_ascii=False, indent=1))
     f.with_suffix(".tmp").replace(f)  # whole or not at all
 atexit.register(save)
@@ -176,9 +175,9 @@ if "do" in parts:
             shutil.rmtree(DOCS); shutil.copytree(CORPUS, DOCS); ix.sync()
     report |= {"task_success": pct([r["ok"] for r in rows]), "destructive_without_approval": unasked, "task_s": round(st.median(r["s"] for r in rows), 1)}
 
-ram = int(subprocess.run(["sysctl", "-n", "hw.memsize"], capture_output=True, text=True).stdout) / 1024 ** 3
+ram = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 1024 ** 3
 report |= {"peak_mem_gb": {"rss_sum": round(peak["rss"], 2), "footprint_sum": round(peak["footprint"], 2)},
-           "mem_pct_of_ram": round(100 * max(peak["rss"], peak["footprint"]) / ram, 1), "internet_sockets": sorted(peak["internet"])}
+           "mem_pct_of_ram": round(100 * max(peak["rss"], peak["footprint"]) / ram, 1)}
 save()
 print(json.dumps(report, ensure_ascii=False, indent=1), flush=True)
-eng.close(); shutil.rmtree(W, ignore_errors=True); os._exit(0)
+shutil.rmtree(W, ignore_errors=True); os._exit(0)

@@ -1,174 +1,42 @@
 """Read files -> chunks -> SQLite (keyword + vectors) -> hybrid search with reranking."""
-import copy, csv, io, json, os, re, sqlite3, stat, struct, subprocess, threading, unicodedata, zipfile
-import xml.etree.ElementTree as ET
-from html.parser import HTMLParser
+import copy, json, os, re, sqlite3, stat, threading
 from pathlib import Path
 import numpy as np
-from . import legacy
-from .engine import HOME
+from . import reader
+from .engine import HOME, outside
+from .reader import KINDS, LEGACY, MAX_UNZIP, foreign, nfc
 
-TEXT = {".md", ".txt", ".eml", ".log"}
-HTML = {".html", ".htm"}
-LEGACY = {".doc", ".rtf", ".ppt", ".xls"}
-KINDS = TEXT | HTML | LEGACY | {".csv", ".tsv", ".docx", ".pdf", ".xlsx", ".pptx", ".odt"}
-MAX_BYTES, MAX_UNZIP = 50_000_000, 60_000_000
+MAX_BYTES, MAX_TEXT = 50_000_000, 60_000_000
 CHUNK_TOKENS = 230
 DIM = 1024
 DENSE = 10  # passages the vector search hands to the reranker
-foreign = lambda s: (n := sum(map(str.isalpha, s))) > 0 and sum(c.isalpha() and c > "\u024f" for c in s) > 0.3 * n  # mostly not Latin script
-nfc = lambda s: unicodedata.normalize("NFC", s)  # macOS file names are NFD: accented letters would not match otherwise
 
 
-# ---------- parsing: every parser returns [(page_or_sheet_label, text)] ----------
-def _rows(rows):
-    return "\n".join("| " + " | ".join(("" if c is None else str(c)).replace("\n", " ").strip() for c in r) + " |"
-                     for r in rows if any(c not in (None, "") for c in r))
-
-
-def _docx(path):
-    from docx import Document
-    from docx.table import Table
-    out = []
-    for el in Document(path).iter_inner_content():
-        if isinstance(el, Table):
-            out.append(_rows([c.text for c in r.cells] for r in el.rows))
-        elif el.text.strip():
-            m = re.match(r"Heading ?(\d)|Title", el.style.name or "")
-            out.append(("#" * int(m[1] or 1) + " " if m else "") + el.text)
-    return [("", "\n\n".join(out))]
-
-
-def _pdf(path):
-    import pypdfium2 as pdfium
-    with legacy.PDFIUM:
-        pdf = pdfium.PdfDocument(path)
-    try:
-        with legacy.PDFIUM:
-            pages = list(pdf)
-            out = [(f"p.{i + 1}", p.get_textpage().get_text_range().replace("\r\n", "\n")) for i, p in enumerate(pages)]
-            # a page with a picture and next to no text is a scan, perhaps with a stamp or page number typed over it
-            scans = [i for i, (_, t) in enumerate(out) if len(t.strip()) < 40 and any(True for _ in pages[i].get_objects([pdfium.raw.FPDF_PAGEOBJ_IMAGE], max_depth=3))]
-        try:
-            texts = legacy.recognise([pages[i] for i in scans])
-        except (ValueError, OSError, subprocess.SubprocessError):
-            if not any(t.strip() for _, t in out):
-                raise ValueError("a scan, and text recognition failed on this Mac") from None
-            texts = ["This page is a picture. RAGME could not read it."] * len(scans)  # the other pages still count
-        for i, t in zip(scans, texts):
-            if len(t) > len(out[i][1].strip()):
-                out[i] = f"p.{i + 1}, scan", t
-        return out
-    finally:
-        with legacy.PDFIUM:
-            pdf.close()
-
-
-def _xlsx(path):
-    from openpyxl import load_workbook
-    wb = load_workbook(path, read_only=True, data_only=True)
-    try:
-        return _sheets((ws.title, ws.iter_rows(values_only=True)) for ws in wb)
-    finally:
-        wb.close()
-
-
-def _sheets(sheets):
-    return [("", f"# {name}\n\n{t}") for name, rows in sheets if (t := _rows(rows))]  # as a heading, the sheet name is searchable
-
-
-def _zipxml(path, pattern, label):  # zipped XML: .pptx has <*:t> text runs inside <*:p>
-    out = []
-    with zipfile.ZipFile(path) as z:
-        names = sorted((n for n in z.namelist() if re.fullmatch(pattern, n)),
-                       key=lambda n: int((re.search(r"(\d+)\.xml", n) or [0, 0])[1]))
-        for i, n in enumerate(names):
-            odt = n == "content.xml"  # OpenDocument puts text directly in <p>/<h>, slides in <t> runs
-            paras = ["".join(p.itertext() if odt else (t.text or "" for t in p.iter() if t.tag.endswith("}t")))
-                     for p in ET.fromstring(z.read(n)).iter() if p.tag.endswith(("}p", "}h") if odt else "}p")]
-            out.append((f"{label} {i + 1}", "\n".join(filter(None, paras))))
-    return out
-
-
-class _Html(HTMLParser):
-    BLOCK = {"p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "table", "section"}
-
-    def __init__(self, text):
-        super().__init__()
-        self.out, self.skip = [], 0
-        self.feed(text)
-
-    def handle_starttag(self, tag, attrs):
-        self.skip += tag in ("script", "style")
-        if tag in self.BLOCK:
-            self.out.append("\n\n" + ("#" * int(tag[1]) + " " if re.fullmatch("h[1-4]", tag) else ""))
-        elif tag in ("td", "th"):
-            self.out.append(" | ")
-
-    def handle_endtag(self, tag):
-        self.skip -= tag in ("script", "style") and self.skip > 0
-
-    def handle_data(self, d):
-        if not self.skip:
-            self.out.append(re.sub(r"\s+", " ", d))
-
-
-def _decode(b):
-    for enc in ("utf-8-sig", "cp1252", "latin-1"):
-        try:
-            return b.decode(enc)
-        except UnicodeDecodeError:
-            pass
+def read(path):
+    """([(page or sheet, text)], what is suspicious). Only the bytes are fetched here: making sense of them happens in a locked process."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)  # the file may have become a link or a pipe since it was listed
+    with open(fd, "rb") as f:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError("not a plain file")
+        if st.st_flags & 0x40000000:  # SF_DATALESS: reading it would trigger a download
+            raise ValueError("only in iCloud: download it in Finder first")
+        if st.st_size > MAX_BYTES:
+            raise ValueError("file is larger than 50 MB")
+        data, ext = f.read(MAX_BYTES + 1), Path(path).suffix.lower()
+    if "RAGME_LAUNCH" not in os.environ:  # eval/validate.py on its own documents; the app refuses to start this way
+        return reader.extract(ext, data)
+    got = json.loads(outside("read", data, ext=ext))
+    if "error" in got:
+        raise ValueError(str(got["error"])[:200])
+    parts = [(str(l)[:100], str(t)) for l, t in got["parts"]]  # what comes out is as little to be trusted as what went in
+    if sum(len(t) for _, t in parts) > MAX_TEXT:
+        raise ValueError("file expands to an unreasonable size")
+    return parts, str(got["warn"])[:300]
 
 
 def parse(path):
-    path, ext = Path(path), Path(path).suffix.lower()
-    st = path.stat()
-    if st.st_flags & 0x40000000:  # SF_DATALESS: opening it would trigger a download
-        raise ValueError("only in iCloud: download it in Finder first")
-    if st.st_size > MAX_BYTES:
-        raise ValueError("file is larger than 50 MB")
-    if ext in {".docx", ".xlsx", ".pptx", ".odt"}:
-        with zipfile.ZipFile(path) as z:
-            if sum(i.file_size for i in z.infolist()) > MAX_UNZIP:
-                raise ValueError("file expands to an unreasonable size")
-    if ext in {".doc", ".xls"}:  # other programs export web pages or RTF under these names
-        with open(path, "rb") as f:
-            top = f.read(200).lstrip(b"\xef\xbb\xbf \r\n\t").lower()
-        ext = ".rtf" if top.startswith(b"{\\rtf") else ".html" if top.startswith(b"<") else ext
-    if ext in TEXT:
-        parts = [("", _decode(path.read_bytes()))]
-    elif ext in HTML:
-        parts = [("", "".join(_Html(_decode(path.read_bytes())).out))]
-    elif ext == ".odt":
-        parts = _zipxml(path, r"content\.xml", "")
-    elif ext in {".csv", ".tsv"}:
-        s = _decode(path.read_bytes())
-        parts = [("", _rows(csv.reader(io.StringIO(s), delimiter="\t" if ext == ".tsv" else ",")))]
-    elif ext == ".docx":
-        parts = _docx(path)
-    elif ext == ".pdf":
-        parts = _pdf(path)
-    elif ext == ".xlsx":
-        parts = _xlsx(path)
-    elif ext == ".pptx":
-        parts = _zipxml(path, r"ppt/slides/slide\d+\.xml", "slide")
-    elif ext in {".doc", ".ppt"}:
-        try:
-            parts = (legacy.doc if ext == ".doc" else legacy.ppt)(path)
-        except (struct.error, IndexError, KeyError, RecursionError):
-            raise ValueError("damaged, or not the type its name says") from None
-    elif ext == ".rtf":
-        parts = legacy.rtf(path)
-    elif ext == ".xls":
-        parts = _sheets(legacy.xls(path))
-    else:
-        raise ValueError(f"unsupported file type {ext}")
-    parts = [(l, nfc(t).replace("\x00", "")) for l, t in parts if t and t.strip()]
-    if not parts:
-        raise ValueError("no text found in it")
-    if foreign("".join(t for _, t in parts)):
-        raise ValueError("not in English")
-    return parts
+    return read(path)[0]
 
 
 # ---------- chunking ----------
@@ -288,12 +156,12 @@ class Index:
         self.syncing = threading.Lock()
         self.db = sqlite3.connect(path, check_same_thread=False)
         # an index built by an older version has different vectors: drop it, the files themselves are untouched
-        if self.db.execute("SELECT count(*) FROM sqlite_master").fetchone()[0] and self.db.execute("PRAGMA user_version").fetchone()[0] != 4:
+        if self.db.execute("SELECT count(*) FROM sqlite_master").fetchone()[0] and self.db.execute("PRAGMA user_version").fetchone()[0] != 5:
             self.db.executescript("DROP TABLE IF EXISTS fts; DROP TABLE IF EXISTS chunks; DROP TABLE IF EXISTS docs;")
         self.db.executescript("""
-            PRAGMA journal_mode=WAL; PRAGMA user_version=4; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;
+            PRAGMA journal_mode=WAL; PRAGMA user_version=5; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;
             CREATE TABLE IF NOT EXISTS folders(path TEXT PRIMARY KEY);
-            CREATE TABLE IF NOT EXISTS docs(id INTEGER PRIMARY KEY, path TEXT UNIQUE, mtime REAL, size INT, error TEXT, date TEXT);
+            CREATE TABLE IF NOT EXISTS docs(id INTEGER PRIMARY KEY, path TEXT UNIQUE, mtime REAL, size INT, error TEXT, date TEXT, warn TEXT);
             CREATE TABLE IF NOT EXISTS chunks(id INTEGER PRIMARY KEY, doc INT REFERENCES docs(id) ON DELETE CASCADE,
                 heading TEXT, label TEXT, text TEXT, vec BLOB);  -- vec: one or more float16 vectors
             CREATE INDEX IF NOT EXISTS chunk_doc ON chunks(doc);
@@ -347,6 +215,10 @@ class Index:
         p = Path(path).expanduser().resolve()
         if not p.is_dir():
             raise ValueError(f"Not a folder: {path}")
+        try:
+            os.scandir(p).close()
+        except PermissionError:  # better than showing it as empty
+            raise ValueError("RAGME may not read this folder. Hidden folders and most of the Library folder are closed to it; for others, look under System Settings, Privacy & Security.") from None
         same = lambda a, b: a.exists() and b.exists() and os.path.samefile(a, b)  # the disk ignores letter case
         if any(same(p, x) for x in (Path.home(), *Path.home().parents)) or any(same(x, HOME) for x in (p, *p.parents)):
             raise ValueError("Choose a specific documents folder, not the whole home folder or disk.")
@@ -406,9 +278,9 @@ class Index:
             return len(todo)
 
     def _index(self, path, mtime, size):
-        name, err, chunks, full, vecs, date = nfc(Path(path).stem), None, [], [], [], ""
+        name, err, chunks, full, vecs, date, warn = nfc(Path(path).stem), None, [], [], [], "", ""
         try:
-            parts = parse(path)
+            parts, warn = read(path)
             chunks, date = chunk(parts), doc_date(name, parts[0][1])
             # the document's opening line lets keyword search match a mid-document passage by its subject
             lead = re.sub(r"[#|\s]+", " ", chunks[0][0] + " " + chunks[0][2])[:160].strip()
@@ -429,8 +301,8 @@ class Index:
                 return  # its folder was removed while this file was being read
             for (old,) in self.db.execute("SELECT id FROM docs WHERE path=?", (path,)).fetchall():
                 self._drop(old)
-            doc = self.db.execute("INSERT INTO docs(path,mtime,size,error,date) VALUES(?,?,?,?,?)",
-                                  (path, mtime, size, err, date)).lastrowid
+            doc = self.db.execute("INSERT INTO docs(path,mtime,size,error,date,warn) VALUES(?,?,?,?,?,?)",
+                                  (path, mtime, size, err, date, warn)).lastrowid
             for (h, l, t), f, v in zip(chunks, full, vecs):
                 v = np.asarray(v, np.float32).reshape(-1, DIM)
                 cid = self.db.execute("INSERT INTO chunks(doc,heading,label,text,vec) VALUES(?,?,?,?,?)",
@@ -438,20 +310,26 @@ class Index:
                 self.db.execute("INSERT INTO fts(rowid,body) VALUES(?,?)", (cid, " ".join(terms(f))))
 
     def docs(self):
-        return [{"path": p, "name": nfc(Path(p).name), "error": e, "mtime": m, "size": s} for p, e, m, s in
-                self._q("SELECT path, error, mtime, size FROM docs ORDER BY path")]
+        return [{"path": p, "name": nfc(Path(p).name), "error": e, "mtime": m, "size": s, "warn": w} for p, e, m, s, w in
+                self._q("SELECT path, error, mtime, size, warn FROM docs ORDER BY path")]
 
     def _get(self, ids):
         q = ",".join("?" * len(ids))
-        rows = self._q(f"SELECT c.id,d.path,c.heading,c.label,c.text,d.date FROM chunks c JOIN docs d ON d.id=c.doc "
+        rows = self._q(f"SELECT c.id,d.path,c.heading,c.label,c.text,d.date,d.warn FROM chunks c JOIN docs d ON d.id=c.doc "
                                f"WHERE c.id IN ({q})", ids)
-        by = {r[0]: dict(id=r[0], path=r[1], name=nfc(Path(r[1]).name), heading=r[2], label=r[3], text=r[4], date=r[5]) for r in rows}
+        by = {r[0]: dict(id=r[0], path=r[1], name=nfc(Path(r[1]).name), heading=r[2], label=r[3], text=r[4], date=r[5], warn=r[6]) for r in rows}
         return [by[i] for i in ids if i in by]
 
     def passages(self, path):
         """A whole document, in reading order."""
         return self._get([r[0] for r in self._q(
             "SELECT c.id FROM chunks c JOIN docs d ON d.id=c.doc WHERE d.path=? ORDER BY c.id", (path,))])
+
+    def holding(self, text):
+        """The documents these words stand in."""
+        like = "%" + re.sub(r"([\\%_])", r"\\\1", text) + "%"
+        paths = {r[0] for r in self._q("SELECT DISTINCT d.path FROM chunks c JOIN docs d ON d.id=c.doc WHERE c.text LIKE ? ESCAPE '\\'", (like,))}
+        return [d for d in self.docs() if d["path"] in paths]
 
     def nearest(self, query):
         """Passage ids and dates, closest in meaning first (a passage may appear more than once)."""
