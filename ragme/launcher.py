@@ -64,7 +64,7 @@ def start(_, names):
             os.kill(pid, signal.SIGTERM)
         sock.unlink(missing_ok=True)
         if model == "chat.gguf" and (MODELS / DRAFT).exists():  # made for this model only
-            args += ["-md", str(MODELS / DRAFT), "--spec-type", "draft-mtp", "--spec-draft-n-max", "3"]  # 6 with a floor of 0.6 is faster on long documents, but words 4 of 27 tasks differently
+            args += ["-md", str(MODELS / DRAFT), "--spec-type", "draft-mtp", "--spec-draft-n-max", "6", "--spec-draft-p-min", "0.6"]  # guess on for as long as it is fairly sure
         # without this llama.cpp wakes the processor 140 times a second in each engine, asleep or not, to keep its memory wired
         env = {**os.environ, "GGML_METAL_NO_RESIDENCY": "1"}
         engines[n] = subprocess.Popen(sandboxed("engine", [str(LLAMA / "llama-server"), "-m", str(MODELS / model), "--host", str(sock), *COMMON, *args], SOCK=sock, MODELS=MODELS, LLAMA=LLAMA),

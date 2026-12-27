@@ -83,9 +83,10 @@ Click a citation number, a document on the map or a card to light up all three. 
 - **A document that reaches its length limit** says so and ends at a whole sentence, and the limit is higher. Before, it just broke off.
 - **In Do** as well: a task about the whole of a long file goes through it first. Before, a total or list was made from the few passages at hand.
 
-**Faster and lighter, with the same results**
+**Faster and lighter**
 - **First reading:** 46 short documents in 12.8 s instead of 16.3, 200 notes in 8.4 s instead of 15.0, a 24-page scan in 9.1 s instead of 13.7 (M4 Pro). The next file is read while the last one is worked in.
-- **At rest** the engines wake the processor 4 times a second instead of 428.
+- **Questions on a long document** take about 11% less time, other requests 1 to 4% less. Answers and documents kept their wording in our tests; 4 of 27 tasks were worded differently, with all 27 done.
+- **At rest** the engines wake the processor 4 times a second instead of 428. In exchange the first word comes about 0.1 s later.
 - **After a pause** the engines load while you type, all at once.
 - Coming back to the window no longer loads the whole index again when nothing changed.
 
